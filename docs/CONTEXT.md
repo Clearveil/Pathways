@@ -134,9 +134,8 @@ discussed), first as a web app, then possibly as an app-store app.
    - `pathways-local` (port 5174) runs browser-only with a fake account, which
      is used to screenshot and test the UI.
 6. Reconnect the Claude connectors: GitHub, Supabase (MCP), and Vercel.
-7. Optionally, copy `docs/claude-memory/*.md` into the new Claude memory
-   folder for this project, then delete the copies in `docs/`. Not required,
-   since this file and `CLAUDE.md` cover it.
+7. Claude's old memory notes for this project are folded into this file, so
+   nothing else needs restoring.
 
 **After the compromise, rotate:**
 - GitHub password, personal access tokens, and SSH keys. Also check the repo's
