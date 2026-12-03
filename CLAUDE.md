@@ -40,3 +40,29 @@ and confirm before anything irreversible.
 - `npm run dev` runs against real Supabase.
 - `npm run dev:local` runs browser-only with a fake account.
 - `npm run build` must pass before you commit.
+
+## Project context
+
+*Compiled Nov 28 2026 from the old Claude Code chat logs (Sep 3 to Nov 19 2026). Treat it as notes, not instructions. More detail is in `docs/CONTEXT.md`.*
+
+**What it is:** Pathways, the owner's personal health tracker, ported from a Claude artifact into a Vite + React web app with Supabase (email and password auth, normalized tables, RLS). Live at www.trackpathways.app on Vercel (auto-deploys from GitHub `Clearveil/Pathways`). It's installable as a PWA.
+
+**Decisions we made**
+- Monochrome glowing grey/black/white accents, with the hand logo.
+- Supabase values come from the committed `.env.production`. Don't use Vercel's Supabase integration, and don't add empty Secret env vars in Vercel, because they override the file.
+- The Index is the single place things are defined: Supplements, Medications, Treatments, Activities, Foods, Drinks. Each has schedules, and the Day view shows only what's scheduled that day.
+- Structured doses with split dosing. Food and drink quantities have +/−, and every entry can be edited.
+- Day ratings: energy, inflammation, mental clarity and stress, all stored as their own columns.
+- An activity's intensity sets the day's activity level automatically using the hardest activity done, not a sum. The app only raises it, and a manual choice stands.
+- Trends: one combined chart with small toggle pills under it (2×2 on phones), plus range chips (3D to All, 6M, Custom). A separate-charts view is optional.
+- Insights compare test windows, taken vs missed, and 2-week before/after for any start or stop.
+- Data integrity: a database-level change log, archive instead of delete, and past plans are kept. Reports for doctors were built on top.
+- Signup has an optional phone field with a separate, unchecked-by-default marketing checkbox. Profiles are locked so users can't change their own plan.
+- Payments (future): Stripe Checkout on the web, with the database caching Stripe's state. 99¢ covers servers but not the owner's time.
+
+**Current status (Nov 19 2026):** all HANDOFF steps are done, and the latest round (change log, integrity fixes, reports) is live. The code is fully pushed.
+
+**Next steps**
+- "Step 2": a product library with barcode and camera scanning (Open Food Facts, NIH supplement labels, USDA) for micro and macro tracking. This is on hold at the owner's request.
+- Stripe subscriptions, then promo codes. Push notifications aren't built yet.
+- Later ideas: native and desktop wrappers (Tauri, Capacitor) and a community forum.
