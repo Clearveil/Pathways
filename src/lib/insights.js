@@ -11,7 +11,7 @@
 // The verdict sentence on each card uses the same thresholds as the group,
 // so a card can't say "no clear difference" and sit under Macro.
 
-import { today, addDays, mealsOn, workoutsOn, logged, adherence, usesStatus, scheduledOn, changesOf, testWindows, testStart } from "./utils.js";
+import { today, addDays, mealsOn, workoutsOn, logged, adherence, usesStatus, scheduledOn, changesOf, testWindows, testStart, offPlanDoses, isActivity } from "./utils.js";
 
 export const NOISE = 0.5;  // under this, day-to-day noise
 export const CLEAR = 1.0;  // at or over this (with enough days), a clear gap
@@ -203,7 +203,8 @@ export function buildInsights(data) {
       const title = items.length === 1 ? `${items[0].verb} ${items[0].name}` : `Changes on ${new Date(ch.date + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
       const others = all.filter((o) => o.date !== ch.date && o.date >= addDays(ch.date, -14) && o.date <= addDays(ch.date, 13)).flatMap((o) => o.items.map((x) => `${x.verb.toLowerCase()} ${x.name}`));
       const tangled = items.length > 1 || others.length > 0;
-      const note = (items.length > 1 ? ` These happened on the same day (${what}), so their effects can't be separated.` : "") + (others.length ? ` Also within two weeks either side: ${others.join(", ")} — so this can't be read on its own.` : "");
+      const why = items.filter((x) => x.reason).map((x) => items.length > 1 ? `${x.name}: ${x.reason}` : x.reason);
+      const note = (why.length ? ` Reason given: ${why.join("; ")}.` : "") + (items.length > 1 ? ` These happened on the same day (${what}), so their effects can't be separated.` : "") + (others.length ? ` Also within two weeks either side: ${others.join(", ")} — so this can't be read on its own.` : "");
       if (after.length < 5) return card({ kind: "waiting", tone: "flat", title, body: `${after.length} day${after.length === 1 ? "" : "s"} logged since. Five is the minimum before comparing against the two weeks before.${note}` });
       const gi = gapInfo(after, before), g = gi.g;
       card({ kind: "compare", mixed: tangled, effect: g, n: Math.min(before.length, after.length), span: 28, tone: tangled ? "flat" : toneOf(g), title,
@@ -257,6 +258,24 @@ export function buildInsights(data) {
       const gi = pickGap(gapInfo(took, skip), ta.length >= 3 && sa.length >= 3 ? gapInfo(ta, sa) : null), g = gi.g, next = gi.nextI;
       card({ kind: "compare", mixed: gi.mixed, effect: g, n: Math.min(took.length, skip.length), tone: toneOf(g), title: `${i.name} — taken vs missed`,
         body: `Missed ${skip.length} of ${days.length} days. Energy ${avg(took).toFixed(1)} on days taken vs ${avg(skip).toFixed(1)} on days missed${next != null ? `; the following day ${avg(ta).toFixed(1)} vs ${avg(sa).toFixed(1)}` : ""}.${infTxt(took, skip)} ${say(gi, "Missing it seems to cost you.", "You do better without it. That's worth a deliberate test — switch it off for two weeks and watch.", "Missing it doesn't seem to move anything.")}` });
+    });
+  }
+
+  // ---- More than the usual dose vs the usual dose ------------------------------------------
+  // Days something was taken above its dose at the time, against days it was
+  // taken as usual. Missed days aren't on either side. You may take more on
+  // bad days, so the next day is checked too, the same as taken vs missed.
+  {
+    const off = Object.fromEntries(E.map((e) => [e.date, offPlanDoses(data, e)]));
+    data.interventions.filter((i) => !isActivity(i)).forEach((i) => {
+      const took = E.filter((e) => (e.doses || {})[i.id] != null);
+      const more = took.filter((e) => off[e.date].some((x) => x.id === i.id && x.more));
+      const usual = took.filter((e) => !off[e.date].some((x) => x.id === i.id));
+      if (more.length < 4 || usual.length < 4) return;
+      const ma = nextDays(more), ua = nextDays(usual);
+      const gi = pickGap(gapInfo(more, usual), ma.length >= 3 && ua.length >= 3 ? gapInfo(ma, ua) : null), g = gi.g, next = gi.nextI;
+      card({ kind: "compare", mixed: gi.mixed, effect: g, n: Math.min(more.length, usual.length), tone: toneOf(g), title: `${i.name} — more than usual vs usual dose`,
+        body: `More than usual on ${more.length} days, the usual dose on ${usual.length}. Energy ${avg(more).toFixed(1)} vs ${avg(usual).toFixed(1)}${next != null ? `; the following day ${avg(ma).toFixed(1)} vs ${avg(ua).toFixed(1)}` : ""}.${infTxt(more, usual)} ${say(gi, "Days with more went better.", "Days with more went worse — or you take more on days that are already bad. The why notes on those days can tell you which.", "Taking more doesn't seem to move anything.")}` });
     });
   }
 

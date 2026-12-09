@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { today, addDays, uid, now, ACTIVITY, INT_TYPE, KIND_LABEL, activeOn, isActivity, mealKey, woKey, logged, fmtLong, fmtTime } from "../lib/utils.js";
+import { today, addDays, uid, now, ACTIVITY, INT_TYPE, KIND_LABEL, activeOn, isActivity, mealKey, woKey, logged, fmtLong, fmtTime, doseOn, doseHistory } from "../lib/utils.js";
 import { Trash } from "./Icons.jsx";
 import Repeat from "./Repeat.jsx";
 import { DOSE_UNITS, TIME_UNITS, doseLabel, doseStep, fmtAmt, partsOf, portionOf, unitFor } from "../lib/dose.js";
@@ -50,7 +50,28 @@ function StateBox({ st }) {
 }
 const TimeChip = ({ i }) => (i.times || []).filter(Boolean).length ? <span className="time-chip">{i.times.filter(Boolean).map(fmtTime).join(" · ")}</span> : null;
 
-export default function Day({ data, save, date, setDate }) {
+// Shown under an item taken at a different amount than usual. The amount is
+// already recorded; this adds an optional reason, and a way to make the new
+// amount the usual dose from this day on.
+function DoseWhy({ amt, usual, unit, note, onNote, onKeep, canKeep }) {
+  const [v, setV] = useState(note || "");
+  const [keeping, setKeeping] = useState(false);
+  useEffect(() => setV(note || ""), [note]);
+  const commit = () => { if (v.trim() !== (note || "")) onNote(v.trim()); };
+  return (
+    <li className="dose-why" onClick={(e) => e.stopPropagation()}>
+      <span className="hint">{amt > usual ? "More" : "Less"} than your usual {fmtAmt(usual)} {unitFor(usual, unit)}. Recorded for insights and reports.</span>
+      <input value={v} onChange={(e) => setV(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} placeholder="Why? (optional)" aria-label="Why the different amount" />
+      {keeping ? <span className="dose-keep">
+        <span className="hint">Change the usual dose to {fmtAmt(amt)} {unitFor(amt, unit)} from this day on?</span>
+        <button type="button" className="btn sm" onClick={() => { setKeeping(false); onKeep(v.trim()); }}>Yes, change it</button>
+        <button type="button" className="ht-link" onClick={() => setKeeping(false)}>No, just today</button>
+      </span> : canKeep ? <button type="button" className="ht-link" onClick={() => setKeeping(true)}>Make {fmtAmt(amt)} {unitFor(amt, unit)} the usual dose</button> : null}
+    </li>
+  );
+}
+
+export default function Day({ data, save, recordDoseChange, date, setDate }) {
   const existing = data.entries.find((e) => e.date === date);
   const [f, setF] = useState(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
@@ -202,8 +223,39 @@ export default function Day({ data, save, date, setDate }) {
   const groups = ROUTINE_KINDS.map((k) => [k, routineShown.filter((i) => kindOf(i) === k)]).filter(([, items]) => items.length);
   const answered = (i) => usesState(i) ? !!stOf(i) : !!f.taken?.includes(i.id);
   const doneCount = routine.filter(answered).length;
-  const firstAmount = (i) => partsOf(i) > 1 ? portionOf(i) : i.doseAmount;
-  const stepFor = (i) => partsOf(i) > 1 ? portionOf(i) : doseStep(i.doseAmount, i.doseUnit);
+  // The dose in effect on this day, so a past day is judged against the
+  // dose it had then, not today's.
+  const planOf = (i) => doseOn(data, i, date);
+  const firstAmount = (i) => partsOf(i) > 1 ? portionOf({ ...i, doseAmount: planOf(i) }) : planOf(i);
+  const stepFor = (i) => partsOf(i) > 1 ? portionOf({ ...i, doseAmount: planOf(i) }) : doseStep(planOf(i), i.doseUnit);
+  // A different amount than usual: the reason is kept per day, per item.
+  const setDoseNote = (i, text) => {
+    const doseNotes = { ...(f.doseNotes || {}) };
+    if (text) doseNotes[i.id] = text; else delete doseNotes[i.id];
+    saveEntry({ ...f, date, doseNotes });
+  };
+  // Make today's amount the usual dose from this day on. One save for both
+  // the day and the Index item, so neither overwrites the other.
+  const keepDose = (i, amt, why) => {
+    const usual = planOf(i);
+    const doseNotes = { ...(f.doseNotes || {}) };
+    if (why) doseNotes[i.id] = why;
+    const row = { ...f, date, doseNotes, id: f.id || uid(), updatedAt: now() };
+    const patch = { doseAmount: amt };
+    patch.dose = doseLabel({ ...i, ...patch });
+    setF(row);
+    save({ ...data,
+      interventions: data.interventions.map((x) => x.id === i.id ? { ...x, ...patch } : x),
+      entries: [...data.entries.filter((e) => e.date !== date), row].sort((a, b) => a.date.localeCompare(b.date)) });
+    recordDoseChange({ interventionId: i.id, name: i.name, date, fromAmount: usual ?? null, fromUnit: i.doseUnit || "", toAmount: amt, toUnit: i.doseUnit || "", reason: why || "" });
+  };
+  // Only offered when no dose change came after this day: otherwise it
+  // would overwrite today's dose with an older one and tangle the history.
+  // Those are changed in the Index, where the start date can be picked.
+  const doseWhy = (i, amt, planned) => (
+    <DoseWhy key={i.id + "-why"} amt={amt} usual={planned} unit={i.doseUnit} note={(f.doseNotes || {})[i.id]} onNote={(t) => setDoseNote(i, t)} onKeep={(t) => keepDose(i, amt, t)}
+      canKeep={!doseHistory(data, i.id).some((h) => h.date > date)} />
+  );
   const toggleTaken = (i) => {
     const on = f.taken?.includes(i.id);
     const taken = on ? f.taken.filter((x) => x !== i.id) : [...(f.taken || []), i.id];
@@ -297,41 +349,40 @@ export default function Day({ data, save, date, setDate }) {
   const renderTake = (i) => {
     const on = f.taken?.includes(i.id);
     const parts = partsOf(i);
-    const planned = i.doseAmount;
+    const planned = planOf(i);
     const amt = (f.doses || {})[i.id] ?? (on ? firstAmount(i) : null);
     const changed = on && planned != null && amt != null && (parts > 1 ? amt > planned + 1e-9 : amt !== planned);
-    const label = doseLabel(i);
-    return (
+    const label = doseLabel({ ...i, doseAmount: planned });
+    return [
       <li key={i.id} className={on ? "on" : ""} onClick={() => toggleTaken(i)}>
         <span className="box">{on ? "✓" : ""}</span>
         <span className="rname">
           {i.name}
           {!(on && planned != null) && label ? <span className="muted"> · {label}{parts > 1 ? ` in ${parts} doses` : ""}</span> : null}
-          {changed && parts === 1 ? <span className="muted"> · planned {fmtAmt(planned)}</span> : null}
           <TimeChip i={i} />
           {!onSchedule.has(i.id) && <span className="time-chip">extra</span>}
         </span>
         {on && planned != null && <Dots i={i} amt={amt} />}
         {on && planned != null && <Stepper i={i} amt={amt} changed={changed} />}
         {i.status === "testing" && <span className="pill testing">testing</span>}
-      </li>
-    );
+      </li>,
+      changed && doseWhy(i, amt, planned),
+    ];
   };
   // Treatments and activities: tap once for done, again for skipped, again to clear.
   const renderState = (i) => {
     const st = stOf(i);
     const done = st === "done" || st === "modified";
-    const planned = i.doseAmount;
+    const planned = planOf(i);
     const amt = (f.doses || {})[i.id] ?? (done ? firstAmount(i) : null);
-    const detail = isActivity(i) ? i.doseNote : doseLabel(i);
+    const detail = isActivity(i) ? i.doseNote : doseLabel({ ...i, doseAmount: planned });
     const changed = done && planned != null && amt != null && amt !== planned && partsOf(i) === 1;
-    return (
+    return [
       <li key={i.id} className={done ? "on" : ""} onClick={() => cycleState(i)} title="Tap: done. Tap again: skipped. Again: clear.">
         <StateBox st={st} />
         <span className="rname">
           {i.name}
           {detail && !(done && planned != null) ? <span className="muted"> · {detail}</span> : null}
-          {changed ? <span className="muted"> · planned {fmtAmt(planned)}</span> : null}
           <TimeChip i={i} />
           {!onSchedule.has(i.id) && <span className="time-chip">extra</span>}
         </span>
@@ -339,8 +390,9 @@ export default function Day({ data, save, date, setDate }) {
         {done && planned != null && <Dots i={i} amt={amt} />}
         {done && planned != null && <Stepper i={i} amt={amt} changed={changed} />}
         {i.status === "testing" && <span className="pill testing">testing</span>}
-      </li>
-    );
+      </li>,
+      changed && doseWhy(i, amt, planned),
+    ];
   };
 
   return (

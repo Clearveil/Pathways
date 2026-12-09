@@ -2,7 +2,8 @@ import { useState } from "react";
 import { now } from "../lib/utils.js";
 import { today, addDays, uid, FOOD_STATUS, CONFIDENCE, INT_TYPE, INT_STATUS, KIND_LABEL, DAY_SHORT, isOn, isActivity, scheduleLabel } from "../lib/utils.js";
 import { useNarrow } from "../lib/useNarrow.js";
-import { DOSE_UNITS, TIME_UNITS, doseLabel, partsOf } from "../lib/dose.js";
+import { doseHistory, doseStepText } from "../lib/utils.js";
+import { DOSE_UNITS, TIME_UNITS, doseLabel, partsOf, portionOf, fmtAmt, unitFor } from "../lib/dose.js";
 
 // The Index is where everything is defined once: what it is, how much, how
 // it's taken, and when. The switch puts it on the routine; the Day view then
@@ -15,10 +16,10 @@ const EMPTY_HINT = {
 };
 const SINGULAR = { supplement: "supplement", medication: "medication", treatment: "treatment", activity: "activity" };
 
-export default function Library({ data, save, openWindow }) {
+export default function Library({ data, save, recordDoseChange, openWindow }) {
   return (
     <div className="lib">
-      {INT_TYPE.map((kind) => <Interventions key={kind} kind={kind} data={data} save={save} openWindow={openWindow} />)}
+      {INT_TYPE.map((kind) => <Interventions key={kind} kind={kind} data={data} save={save} recordDoseChange={recordDoseChange} openWindow={openWindow} />)}
       <Foods kind="food" data={data} save={save} openWindow={openWindow} />
       <Foods kind="drink" data={data} save={save} openWindow={openWindow} />
     </div>
@@ -81,7 +82,11 @@ function DayPicker({ days, onChange }) {
   );
 }
 
-function Interventions({ kind, data, save, openWindow }) {
+// The reason box shared by both ways of changing a dose.
+const REASON_HINT = "Optional, but it's printed in your reports beside the change, so a doctor can see why.";
+const REASON_PLACEHOLDER = "Doctor raised it, side effects, trying a lower dose…";
+
+function Interventions({ kind, data, save, recordDoseChange, openWindow }) {
   const act = kind === "activity";
   const blank = { name: "", type: kind, intensity: kind === "activity" ? "moderate" : "", measure: kind === "treatment" ? "time" : "dose", doseAmount: "", doseUnit: act ? "" : kind === "treatment" ? "min" : "mg", doseNote: "", dosesPerDay: 1, days: null, times: [], start: today(), end: "", source: "", status: "baseline" };
   const narrow = useNarrow();
@@ -89,11 +94,32 @@ function Interventions({ kind, data, save, openWindow }) {
   const [warn, setWarn] = useState("");
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(null);
-  const [doseChange, setDoseChange] = useState(null); // { patch, from, to } awaiting "test or just update?"
+  const [doseChange, setDoseChange] = useState(null); // { patch, from, to, reason } awaiting "test or just update?"
+  const [dosing, setDosing] = useState(null);         // Change dose panel: { id, amount, unit, date, reason }
   const set = (k, v) => setF((p) => ({ ...p, [k]: v }));
   const block = () => setWarn(`${openWindow.name} is already being tested. One open test at a time — otherwise you won't know which change did what.`);
   const closeForm = () => { setF(blank); setEditing(null); setAdding(false); setDoseChange(null); };
+  const openDosing = (x) => { closeForm(); setWarn(""); setDosing({ id: x.id, amount: x.doseAmount ?? "", unit: x.doseUnit || (TIME_UNITS.includes(x.doseUnit) ? "min" : "mg"), date: today(), reason: "" }); };
+  const doseRecord = (x, patch, date, reason) => ({ interventionId: x.id, name: x.name, date, fromAmount: x.doseAmount ?? null, fromUnit: x.doseUnit || "", toAmount: patch.doseAmount, toUnit: patch.doseUnit ?? x.doseUnit ?? "", reason: (reason || "").trim() });
+  // Change dose: the new amount, the day it took effect, and why.
+  const saveDosing = (test) => {
+    const x = data.interventions.find((i) => i.id === dosing.id);
+    if (!x) return setDosing(null);
+    const amt = Number(dosing.amount);
+    if (dosing.amount === "" || !(amt > 0)) return setWarn("Enter the new amount.");
+    if (amt === x.doseAmount && dosing.unit === (x.doseUnit || "")) return setWarn("That's the same as the current dose.");
+    const lastChange = doseHistory(data, x.id).pop()?.date;
+    if (lastChange && dosing.date < lastChange) return setWarn(`The dose was last changed on ${lastChange}, so a new change can't start before that.`);
+    if (test && openWindow && x.status !== "testing") return block();
+    setWarn("");
+    const patch = { doseAmount: amt, doseUnit: dosing.unit, ...(test ? { status: "testing", start: dosing.date, end: "" } : {}) };
+    patch.dose = doseLabel({ ...x, ...patch });
+    save({ ...data, interventions: data.interventions.map((i) => i.id === x.id ? { ...i, ...patch } : i) });
+    recordDoseChange(doseRecord(x, patch, dosing.date, dosing.reason));
+    setDosing(null);
+  };
   const startEdit = (x) => {
+    setDosing(null);
     setF({ name: x.name, type: isActivity(x) ? "activity" : x.type, intensity: x.intensity || "", measure: TIME_UNITS.includes(x.doseUnit) ? "time" : "dose", doseAmount: x.doseAmount ?? "", doseUnit: x.doseUnit || "", doseNote: x.doseNote || "", dosesPerDay: x.dosesPerDay || 1, days: x.days || null, times: x.times || [], start: x.start || "", end: x.end || "", source: x.source || "", status: x.status });
     setEditing(x.id); setAdding(true); setWarn(""); setDoseChange(null);
   };
@@ -108,15 +134,23 @@ function Interventions({ kind, data, save, openWindow }) {
     const patch = { ...rest, doseAmount: f.doseAmount === "" ? null : Number(f.doseAmount), dosesPerDay: timed ? 1 : f.dosesPerDay, times: (f.times || []).slice(0, f.type === "activity" || timed ? 1 : f.dosesPerDay) };
     patch.dose = doseLabel(patch);
     if (!editing) { save({ ...data, interventions: [...data.interventions, { ...patch, outcome: "", id: uid() }] }); closeForm(); return; }
-    // A dose change is a change. Offer to make it a test window rather than
-    // letting it slip in silently beside whatever else is going on.
+    // A dose change is a change. Ask why, and offer to make it a test window
+    // rather than letting it slip in silently beside whatever else is going on.
     const amountChanged = cur?.doseAmount != null && patch.doseAmount != null && patch.doseAmount !== cur.doseAmount;
-    if (amountChanged && cur.status !== "testing" && patch.status !== "testing") { setDoseChange({ patch, from: doseLabel(cur), to: doseLabel(patch) }); return; }
+    if (amountChanged) { setDoseChange({ patch, from: doseLabel(cur), to: doseLabel(patch), canTest: cur.status !== "testing" && patch.status !== "testing", reason: "" }); return; }
     applyEdit(patch);
+  };
+  // Save the item first, then add the record: save() replaces the data on
+  // screen, so a record added before it would drop off until the next load.
+  const applyDoseEdit = (patch) => {
+    const cur = data.interventions.find((x) => x.id === editing);
+    const rec = doseRecord(cur, patch, today(), doseChange.reason);
+    applyEdit(patch);
+    recordDoseChange(rec);
   };
   const startDoseTest = () => {
     if (openWindow) return block();
-    applyEdit({ ...doseChange.patch, status: "testing", start: today(), end: "" });
+    applyDoseEdit({ ...doseChange.patch, status: "testing", start: today(), end: "" });
   };
   const update = (id, patch) => {
     const cur = data.interventions.find((x) => x.id === id);
@@ -145,7 +179,8 @@ function Interventions({ kind, data, save, openWindow }) {
   const statusSelect = (x) => <select value={x.status} onChange={(e) => update(x.id, { status: e.target.value })} className={`pill ${x.status}`}>{INT_STATUS.map((s) => <option key={s}>{s}</option>)}</select>;
   const endInput = (x) => <input type="date" value={x.end || ""} onChange={(e) => update(x.id, { end: e.target.value })} style={{ width: 118 }} />;
   const outcomeInput = (x) => <input value={x.outcome || ""} onChange={(e) => update(x.id, { outcome: e.target.value })} placeholder="What happened" style={{ width: 130 }} />;
-  const actions = (x) => <><button className="ht-link" onClick={() => startEdit(x)}>Edit</button><button className="ht-link" onClick={() => remove(x.id)} title="Takes it off your Index. Its history is kept.">Remove</button></>;
+  const canDose = (x) => !isActivity(x);
+  const actions = (x) => <><button className="ht-link" onClick={() => startEdit(x)}>Edit</button>{canDose(x) && <button className="ht-link" onClick={() => openDosing(x)}>{TIME_UNITS.includes(x.doseUnit) ? "Change length" : "Change dose"}</button>}<button className="ht-link" onClick={() => remove(x.id)} title="Takes it off your Index. Its history is kept.">Remove</button></>;
   const formAct = f.type === "activity";
   const formTimed = f.type === "treatment" && f.measure === "time";
   const timeSlots = formAct || formTimed ? 1 : Math.max(1, f.dosesPerDay || 1);
@@ -155,9 +190,45 @@ function Interventions({ kind, data, save, openWindow }) {
     <div className="card">
       <div className="card-head">
         <h3>{KIND_LABEL[kind]} {mine.length > 0 && <span className="hint" style={{ fontWeight: 400 }}>· {onCount} on</span>}</h3>
-        <button className="btn ghost sm" onClick={() => adding ? closeForm() : setAdding(true)}>{adding ? "Cancel" : "Add"}</button>
+        <button className="btn ghost sm" onClick={() => { setDosing(null); adding ? closeForm() : setAdding(true); }}>{adding ? "Cancel" : "Add"}</button>
       </div>
       {warn && <p className="warn">{warn}</p>}
+      {dosing && (() => {
+        const x = data.interventions.find((i) => i.id === dosing.id);
+        if (!x) return null;
+        const timed = TIME_UNITS.includes(x.doseUnit);
+        const word = timed ? "length" : "dose";
+        const units = timed ? TIME_UNITS : [...DOSE_UNITS, ...(dosing.unit && !DOSE_UNITS.includes(dosing.unit) ? [dosing.unit] : [])];
+        const past = doseHistory(data, x.id).slice(-3).reverse();
+        const parts = partsOf(x), amt = Number(dosing.amount);
+        return (
+          <div className="addform">
+            <p className="hint" style={{ margin: "0 0 8px" }}>Change {word} of <b>{x.name}</b>{x.doseAmount != null ? <> · now {fmtAmt(x.doseAmount)} {unitFor(x.doseAmount, x.doseUnit)}{parts > 1 ? ` a day, in ${parts} doses` : ""}</> : null}</p>
+            <div className="ht-row">
+              <div className="ht-field">New {word}{parts > 1 ? " (per day)" : ""}
+                <div className="dose-fields">
+                  <input type="number" inputMode="decimal" min="0" step="any" value={dosing.amount} onChange={(e) => setDosing({ ...dosing, amount: e.target.value })} autoFocus />
+                  <select value={dosing.unit} onChange={(e) => setDosing({ ...dosing, unit: e.target.value })}>{units.map((u) => <option key={u} value={u}>{u}</option>)}</select>
+                </div>
+              </div>
+              <div className="ht-field">Starting<input type="date" max={today()} min={doseHistory(data, x.id).pop()?.date} value={dosing.date} onChange={(e) => e.target.value && setDosing({ ...dosing, date: e.target.value })} /></div>
+            </div>
+            {parts > 1 && amt > 0 && <p className="hint" style={{ margin: "-6px 0 10px" }}>Still split into {parts} doses: {fmtAmt(portionOf({ ...x, doseAmount: amt }))} {unitFor(portionOf({ ...x, doseAmount: amt }), dosing.unit)} each.</p>}
+            <label className="ht-field">Why the change? <span className="hint" style={{ marginTop: -4 }}>{REASON_HINT}</span>
+              <textarea rows={2} value={dosing.reason} onChange={(e) => setDosing({ ...dosing, reason: e.target.value })} placeholder={REASON_PLACEHOLDER} />
+            </label>
+            <div className="day-actions" style={{ marginBottom: 10 }}>
+              <button className="btn sm" onClick={() => saveDosing(false)}>Save {word} change</button>
+              {x.status !== "testing" && <button className="btn ghost sm" onClick={() => saveDosing(true)} title="Make this change the one open test">Save and test it</button>}
+              <button className="ht-link" onClick={() => { setDosing(null); setWarn(""); }}>Cancel</button>
+            </div>
+            {past.length > 0 && <div className="dose-past">
+              <span className="hint">Earlier changes</span>
+              <ul>{past.map((h, k) => <li key={k}><span className="muted">{new Date(h.date + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</span> {doseStepText(h)}{h.reason ? <span className="muted"> · {h.reason}</span> : null}</li>)}</ul>
+            </div>}
+          </div>
+        );
+      })()}
       {adding && <div className="addform">
         {editing && <p className="hint" style={{ margin: "0 0 8px" }}>Editing <b>{data.interventions.find((x) => x.id === editing)?.name}</b></p>}
         <div className="ht-row">
@@ -215,16 +286,21 @@ function Interventions({ kind, data, save, openWindow }) {
         <p className="hint" style={{ margin: "-6px 0 10px" }}>Baseline: already doing it, not changing. Testing: the one thing you're evaluating now. The switch puts it on or off the routine without losing its history. {!formAct && !formTimed && "Split doses are checked off one portion at a time in the Day view."}</p>
         {doseChange ? (
           <div className="ht-status" style={{ marginBottom: 10 }}>
-            <span>Dose changed from <b>{doseChange.from}</b> to <b>{doseChange.to}</b>. A dose change is a change — start a test window for it, or just update the number?</span>
+            <span>Dose changed from <b>{doseChange.from}</b> to <b>{doseChange.to}</b>. {doseChange.canTest ? "A dose change is a change — start a test window for it, or just update the number?" : "It's recorded as a dose change from today."}</span>
           </div>
         ) : null}
-        {doseChange ? (
+        {doseChange ? <>
+          <label className="ht-field">Why the change? <span className="hint" style={{ marginTop: -4 }}>{REASON_HINT}</span>
+            <textarea rows={2} value={doseChange.reason} onChange={(e) => setDoseChange({ ...doseChange, reason: e.target.value })} placeholder={REASON_PLACEHOLDER} autoFocus />
+          </label>
           <div className="day-actions" style={{ marginBottom: 10 }}>
-            <button className="btn sm" onClick={startDoseTest}>Start a test</button>
-            <button className="btn ghost sm" onClick={() => applyEdit(doseChange.patch)}>Just update</button>
+            {doseChange.canTest ? <>
+              <button className="btn sm" onClick={startDoseTest}>Start a test</button>
+              <button className="btn ghost sm" onClick={() => applyDoseEdit(doseChange.patch)}>Just update</button>
+            </> : <button className="btn sm" onClick={() => applyDoseEdit(doseChange.patch)}>Save changes</button>}
             <button className="ht-link" onClick={() => setDoseChange(null)}>Back</button>
           </div>
-        ) : <button className="btn sm" onClick={submit} style={{ marginBottom: 10 }}>{editing ? "Save changes" : "Save"}</button>}
+        </> : <button className="btn sm" onClick={submit} style={{ marginBottom: 10 }}>{editing ? "Save changes" : "Save"}</button>}
       </div>}
       {sorted.length === 0 ? (!adding && <p className="empty">{EMPTY_HINT[kind]}</p>) : narrow ? (
         <div className="llist">

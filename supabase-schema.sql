@@ -350,3 +350,33 @@ revoke insert, delete on public.profiles from authenticated, anon;
 --   watched field), after delete on entries (full row kept for restore).
 -- reports: every exported report with full content; read + insert only.
 -- (Full DDL as applied is in the Supabase migration history.)
+
+-- ---------------------------------------------------------------------------
+-- Migration `dose_changes_with_reasons` (2026-12-08).
+-- ---------------------------------------------------------------------------
+-- Every dose change, with the day it took effect and the reason given.
+-- Append-only like reports: the browser can read and add its own rows, and
+-- can never edit or delete one, so the history can't be rewritten.
+create table public.dose_changes (
+  user_id         uuid not null references auth.users on delete cascade,
+  id              text not null,
+  intervention_id text not null,
+  name            text not null,          -- item name at the time
+  effective_date  date not null,
+  from_amount     numeric,
+  from_unit       text,
+  to_amount       numeric,
+  to_unit         text,
+  reason          text,
+  created_at      timestamptz not null default now(),
+  primary key (user_id, id)
+);
+create index dose_changes_user_item on public.dose_changes (user_id, intervention_id, effective_date);
+alter table public.dose_changes enable row level security;
+create policy "dose_changes: read own" on public.dose_changes for select to authenticated using ((select auth.uid()) = user_id);
+create policy "dose_changes: add own" on public.dose_changes for insert to authenticated with check ((select auth.uid()) = user_id);
+revoke update, delete, truncate on public.dose_changes from authenticated, anon;
+
+-- Why a day's amount differed from the usual dose: { intervention_id: text }.
+alter table public.entries
+  add column dose_notes jsonb not null default '{}';

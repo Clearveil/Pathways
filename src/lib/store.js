@@ -32,7 +32,7 @@ const TABLES = {
       energy: e.energy ?? null, inflammation: e.inflammation ?? null, clarity: e.clarity ?? null, stress: e.stress ?? null,
       flare: !!e.flare, severity: e.severity ?? null,
       activity: nul(e.activity), activity_auto: !!e.activityAuto, activity_note: nul(e.activityNote), notes: nul(e.notes),
-      taken: e.taken || [], doses: e.doses || {}, meals_done: e.meals || [], wo_status: e.woStatus || {},
+      taken: e.taken || [], doses: e.doses || {}, dose_notes: e.doseNotes || {}, meals_done: e.meals || [], wo_status: e.woStatus || {},
       extras: e.extras || [], extra_workouts: e.extraWorkouts || [], drinks: e.drinks || [], activity_status: e.activityStatus || {}, routine_extras: e.routineExtras || [],
       updated_at: stamp(e.updatedAt),
     }),
@@ -40,7 +40,7 @@ const TABLES = {
       id: r.id, date: r.date,
       energy: r.energy, inflammation: r.inflammation, clarity: r.clarity, stress: r.stress, flare: r.flare, severity: r.severity,
       activity: str(r.activity), activityAuto: !!r.activity_auto, activityNote: str(r.activity_note), notes: str(r.notes),
-      taken: r.taken || [], doses: r.doses || {}, meals: r.meals_done || [], woStatus: r.wo_status || {},
+      taken: r.taken || [], doses: r.doses || {}, doseNotes: r.dose_notes || {}, meals: r.meals_done || [], woStatus: r.wo_status || {},
       extras: r.extras || [], extraWorkouts: r.extra_workouts || [], drinks: r.drinks || [], activityStatus: r.activity_status || {}, routineExtras: r.routine_extras || [],
       updatedAt: stamp(r.updated_at),
     }),
@@ -126,6 +126,7 @@ const supabaseStore = {
     });
     const d = migrate(out);
     d.changes = await this.loadChanges().catch(() => []);
+    d.doseChanges = await this.loadDoseChanges().catch(() => []);
     last = {};
     keys.forEach((k) => { last[k] = new Map(d[k].map((r) => [r.id, sig(r)])); });
     return d;
@@ -144,6 +145,23 @@ const supabaseStore = {
     const { data, error } = await supabase.from("change_log").select("at, tbl, row_id, name, action, field, old_value, new_value").eq("user_id", userId).order("at", { ascending: true }).limit(10000);
     if (error) throw new Error(error.message);
     return (data || []).map((r) => ({ at: r.at, tbl: r.tbl, rowId: r.row_id, name: r.name, action: r.action, field: r.field, oldValue: r.old_value, newValue: r.new_value }));
+  },
+
+  // Dose changes with their reasons. Append-only: the database accepts new
+  // rows and refuses edits and deletes, so this history can't be rewritten.
+  async loadDoseChanges() {
+    const userId = await requireUser();
+    const { data, error } = await supabase.from("dose_changes").select("id, intervention_id, name, effective_date, from_amount, from_unit, to_amount, to_unit, reason, created_at").eq("user_id", userId).order("effective_date", { ascending: true }).order("created_at", { ascending: true });
+    if (error) throw new Error(error.message);
+    const num = (v) => (v == null ? null : Number(v));
+    return (data || []).map((r) => ({ id: r.id, interventionId: r.intervention_id, name: r.name, date: r.effective_date, fromAmount: num(r.from_amount), fromUnit: str(r.from_unit), toAmount: num(r.to_amount), toUnit: str(r.to_unit), reason: str(r.reason), createdAt: r.created_at }));
+  },
+  async addDoseChange(r) {
+    const userId = await requireUser();
+    const { error } = await supabase.from("dose_changes").insert({ user_id: userId, id: r.id, intervention_id: r.interventionId, name: r.name, effective_date: r.date, from_amount: r.fromAmount ?? null, from_unit: nul(r.fromUnit), to_amount: r.toAmount ?? null, to_unit: nul(r.toUnit), reason: nul(r.reason), created_at: r.createdAt });
+    // Already saved (a retry after a dropped connection): nothing to do.
+    if (error && error.code !== "23505") throw new Error(error.message);
+    return true;
   },
 
   // Exported reports: kept permanently, with their full content.

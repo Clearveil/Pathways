@@ -2,8 +2,8 @@
 // reopened months later shows exactly what was exported, even if the
 // underlying log has changed since.
 
-import { addDays, today, logged, scheduleLabel, isActivity, usesStatus, scheduledOn, changesOf, testWindows, testStart, localDate, KIND_LABEL, INT_TYPE } from "./utils.js";
-import { doseLabel } from "./dose.js";
+import { addDays, today, logged, scheduleLabel, isActivity, usesStatus, scheduledOn, changesOf, testWindows, testStart, localDate, KIND_LABEL, INT_TYPE, doseHistory, doseStepText, offPlanDoses } from "./utils.js";
+import { doseLabel, fmtAmt, unitFor } from "./dose.js";
 import { buildInsights } from "./insights.js";
 
 export const REPORT_MEASURES = [
@@ -34,6 +34,15 @@ export function buildReport(data, { from, to, title, email }) {
   const flareDays = E.filter((e) => e.flare);
   const prevFlareRate = P.length ? P.filter((e) => e.flare).length / P.length : null;
 
+  // ---- doses: every change in the period with its reason, and days
+  // something was taken at a different amount than usual
+  const amt = (n, u) => `${fmtAmt(n)}${u ? " " + unitFor(n, u) : ""}`;
+  const doseChanges = doseHistory(data).filter((h) => h.date >= from && h.date <= to)
+    .map((h) => ({ date: h.date, name: h.name, change: doseStepText(h), reason: h.reason }));
+  const offPlan = inRange.flatMap((e) => offPlanDoses(data, e))
+    .map((x) => ({ date: x.date, name: x.name, taken: amt(x.taken, x.unit), usual: amt(x.usual, x.unit), more: x.more, note: x.note }));
+  const offPlanText = (date) => offPlan.filter((x) => x.date === date).map((x) => `${x.name} ${x.taken} (usual ${x.usual})${x.note ? `: ${x.note}` : ""}`);
+
   // ---- daily rows: chart, appendix and CSV
   const names = (ids) => (ids || []).map((id) => byId[id]?.name).filter(Boolean);
   const daily = inRange.map((e) => ({
@@ -45,6 +54,7 @@ export function buildReport(data, { from, to, title, email }) {
     food: (e.extras || []).map((x) => `${x.items}${(x.qty || 1) > 1 ? ` ×${x.qty}` : ""}`),
     drinks: (e.drinks || []).map((x) => `${x.name}${x.size ? ` ${x.size}` : ""}${(x.qty || 1) > 1 ? ` ×${x.qty}` : ""}`),
     oneOffs: [...(e.extraWorkouts || []).map((x) => x.workout), ...(e.routineExtras || []).map((x) => x.name)],
+    differentDoses: offPlanText(e.date),
   }));
 
   // ---- what changed: starts, stops, dose changes, plus status/schedule edits from the log
@@ -107,19 +117,23 @@ export function buildReport(data, { from, to, title, email }) {
   bits.push(`${flareDays.length} flare day${flareDays.length === 1 ? "" : "s"} (${E.length ? Math.round((100 * flareDays.length) / E.length) : 0}% of logged days${prevFlareRate != null ? `, vs ${Math.round(prevFlareRate * 100)}% before` : ""})`);
   if (tests.length) bits.push(`${tests.length} test${tests.length === 1 ? "" : "s"} in this period`);
   if (timeline.length) bits.push(`${timeline.length} change${timeline.length === 1 ? "" : "s"} to the routine`);
+  if (doseChanges.length) bits.push(`${doseChanges.length} dose change${doseChanges.length === 1 ? "" : "s"}`);
+  if (offPlan.length) bits.push(`${offPlan.length} time${offPlan.length === 1 ? "" : "s"} a different amount than usual was taken`);
 
   return {
     version: 1, title: title || "", from, to, generatedAt: new Date().toISOString(), email: email || "",
     daysInRange: len, daysLogged: E.length, summary: bits.join(". ") + ".",
     measures, flares: flareDays.map((e) => ({ date: e.date, severity: e.severity || null, notes: (e.notes || "").trim() })),
     daily, timeline, tests, findings, routine, foods: tol("food"), drinks: tol("drink"),
+    doseChanges, offPlan,
   };
 }
 
 // Spreadsheet version: one row per day, every field.
 export function reportCSV(c) {
   const q = (v) => { const s = Array.isArray(v) ? v.join("; ") : v == null ? "" : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  const head = ["date", "energy", "inflammation", "mental_clarity", "stress", "flare_severity", "activity_level", "taken", "activities_done", "activities_skipped", "one_offs", "food", "drinks", "notes"];
-  const rows = c.daily.map((d) => [d.date, d.energy, d.inflammation, d.clarity, d.stress, d.flare, d.activity, d.taken, d.done, d.skipped, d.oneOffs, d.food, d.drinks, d.notes].map(q).join(","));
+  const head = ["date", "energy", "inflammation", "mental_clarity", "stress", "flare_severity", "activity_level", "taken", "different_from_usual_dose", "dose_changes", "activities_done", "activities_skipped", "one_offs", "food", "drinks", "notes"];
+  const changesOn = (date) => (c.doseChanges || []).filter((x) => x.date === date).map((x) => `${x.name} ${x.change}${x.reason ? `: ${x.reason}` : ""}`);
+  const rows = c.daily.map((d) => [d.date, d.energy, d.inflammation, d.clarity, d.stress, d.flare, d.activity, d.taken, d.differentDoses || [], changesOn(d.date), d.done, d.skipped, d.oneOffs, d.food, d.drinks, d.notes].map(q).join(","));
   return [head.join(","), ...rows].join("\n");
 }

@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { supabase, LOCAL_ONLY, CONFIG_ERROR } from "./lib/supabase.js";
-import { today, EMPTY, migrate, KEY } from "./lib/utils.js";
+import { today, EMPTY, migrate, KEY, uid, now } from "./lib/utils.js";
 import { store } from "./lib/store.js";
 import { css } from "./styles.js";
 import Auth from "./components/Auth.jsx";
@@ -30,6 +30,9 @@ const mergeData = (base, extra) => {
     meals: merge(base.meals, extra.meals, "id"), workouts: merge(base.workouts, extra.workouts, "id") };
 };
 const UNSYNCED = `${KEY}:unsynced`;
+const UNSYNCED_DOSES = `${KEY}:unsyncedDoses`;
+const pendingDoses = () => { try { return JSON.parse(localStorage.getItem(UNSYNCED_DOSES)) || []; } catch (e) { return []; } };
+const withDoses = (list, extra) => [...(list || []), ...extra.filter((r) => !(list || []).some((x) => x.id === r.id))];
 
 // The gate. Nothing below renders until Supabase says who is signed in.
 export default function App() {
@@ -101,6 +104,15 @@ function HealthTracker({ session }) {
           try { await store.saveAll(merged); localStorage.removeItem(UNSYNCED); setMsg("Recovered changes that hadn't saved"); setTimeout(() => setMsg(""), 2500); } catch (e) {}
         }
       }
+      // Dose changes that couldn't be saved last time: try again, and keep
+      // any that still fail on screen and on this device.
+      const pd = pendingDoses();
+      if (!LOCAL_ONLY && d && pd.length) {
+        const left = [];
+        for (const r of pd) { try { await store.addDoseChange(r); } catch (e) { left.push(r); } }
+        if (left.length) localStorage.setItem(UNSYNCED_DOSES, JSON.stringify(left)); else localStorage.removeItem(UNSYNCED_DOSES);
+        setData((x) => ({ ...x, doseChanges: withDoses(x.doseChanges, pd) }));
+      }
       try { const p = await store.profile(); if (p?.plan) setPlan(p.plan); setProfile(p || {}); } catch (e) {}
       setLoaded(true);
     })();
@@ -137,6 +149,20 @@ function HealthTracker({ session }) {
     pending.current -= 1;
   };
 
+  // A dose change, with its reason, goes into its own append-only history.
+  // Call it alongside the save() that changes the Index item's dose.
+  const recordDoseChange = async (rec) => {
+    const r = { ...rec, id: rec.id || uid(), createdAt: rec.createdAt || now() };
+    setData((d) => ({ ...d, doseChanges: withDoses(d.doseChanges, [r]) }));
+    pending.current += 1;
+    try { await store.addDoseChange(r); }
+    catch (e) {
+      try { localStorage.setItem(UNSYNCED_DOSES, JSON.stringify(withDoses(pendingDoses(), [r]))); } catch (e2) {}
+      setStorageOk(false); setMsg(`Dose change kept on this device and saved next time (${e.message || "database unreachable"})`);
+    }
+    pending.current -= 1;
+  };
+
   const openWindow = useMemo(() => {
     const i = data.interventions.find((x) => x.status === "testing");
     if (i) return { name: i.name, start: i.start };
@@ -166,6 +192,7 @@ function HealthTracker({ session }) {
           return [...by.values()];
         };
         save(mergeData(data, d));
+        (d.doseChanges || []).filter((r) => r.id && !(data.doseChanges || []).some((x) => x.id === r.id)).forEach(recordDoseChange);
         setMsg(`Imported ${(d.entries || []).length} days`);
       } catch (e) { setMsg("That file doesn't look like an export from this app"); }
     };
@@ -241,10 +268,10 @@ function HealthTracker({ session }) {
           {openWindow ? <span>Testing <b>{openWindow.name}</b> — day {dayN}. Hold everything else steady until you call it.</span>
                       : <span>No open test. You're at baseline — a clean starting point for one change.</span>}
         </div>
-        {view === "day" && <Day data={data} save={save} date={date} setDate={setDate} />}
+        {view === "day" && <Day data={data} save={save} recordDoseChange={recordDoseChange} date={date} setDate={setDate} />}
         {view === "week" && <Week data={data} date={date} setDate={setDate} goDay={goDay} />}
         {view === "month" && <Month data={data} save={save} date={date} setDate={setDate} goDay={goDay} />}
-        {view === "library" && <Library data={data} save={save} openWindow={openWindow} />}
+        {view === "library" && <Library data={data} save={save} recordDoseChange={recordDoseChange} openWindow={openWindow} />}
         {view === "trends" && <Trends data={data} dark={dark} />}
         {view === "reports" && <Reports data={data} email={LOCAL_ONLY ? "" : session.user.email} onBack={() => setView("day")} />}
       </main>

@@ -9,8 +9,11 @@ export const localStore = {
     if (!raw) return null;
     const d = migrate(JSON.parse(raw));
     d.changes = await this.loadChanges();
+    d.doseChanges = await this.loadDoseChanges();
     return d;
   },
+  async loadDoseChanges() { try { return JSON.parse(localStorage.getItem(`${KEY}:doseChanges`)) || []; } catch (e) { return []; } },
+  async addDoseChange(r) { const all = await this.loadDoseChanges(); if (!all.some((x) => x.id === r.id)) localStorage.setItem(`${KEY}:doseChanges`, JSON.stringify([...all, r])); return true; },
   async saveAll(data) {
     localStorage.setItem(KEY, JSON.stringify(data));
     return true;

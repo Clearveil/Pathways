@@ -202,6 +202,16 @@ export const css = `
   .dose-ctl button:hover { border-color:var(--acc); color:var(--acc); }
   .dose-ctl .amt { min-width:58px; text-align:center; color:var(--ink2); }
   .check li.on .dose-ctl .amt.changed { color:var(--warn-ink); font-weight:500; }
+  .check li:has(+ .dose-why) { border-bottom:0; }
+  .check li.dose-why { flex-wrap:wrap; gap:6px 10px; min-height:0; padding:0 0 10px 28px; cursor:default; user-select:auto; }
+  .check li.dose-why .hint { flex:1 1 100%; margin:0; color:var(--warn-ink); }
+  .check li.dose-why input { flex:1 1 180px; min-width:0; font:inherit; font-size:13px; color:var(--ink); padding:6px 10px; border:1px solid var(--line); border-radius:8px; background:var(--field); }
+  .check li.dose-why input:focus { outline:none; border-color:var(--acc); box-shadow:0 0 0 3px var(--acc-soft); background:var(--card); }
+  .ht.dark .check li.dose-why input { color-scheme:dark; }
+  .dose-keep { display:inline-flex; flex-wrap:wrap; align-items:center; gap:6px 10px; }
+  .check li.dose-why .dose-keep .hint { flex:1 1 100%; color:var(--ink2); }
+  .dose-past { margin:2px 0 8px; font-size:12px; }
+  .dose-past ul { list-style:none; margin:4px 0 0; padding:0; display:grid; gap:3px; color:var(--ink2); }
   .dose-fields { display:flex; gap:8px; }
   .dose-fields input[type=number] { width:84px; flex:1 1 60px; min-width:0; }
   .dose-fields select { flex:0 1 auto; min-width:0; max-width:55%; }

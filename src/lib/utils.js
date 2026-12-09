@@ -1,6 +1,6 @@
 // Shared helpers and constants. Pure functions only — nothing here touches
 // storage or React. Every other module imports what it needs from here.
-import { parseDose, normUnit } from "./dose.js";
+import { parseDose, normUnit, fmtAmt, partsOf } from "./dose.js";
 
 export const KEY = "health-tracker-v1";
 export const iso = (d) => { const x = new Date(d); return `${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,"0")}-${String(x.getDate()).padStart(2,"0")}`; };
@@ -8,7 +8,7 @@ export const today = () => iso(new Date());
 export const addDays = (ds, n) => { const d = new Date(ds + "T12:00:00"); d.setDate(d.getDate() + n); return iso(d); };
 export const uid = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2, 9));
 export const SCHEMA = 2;
-export const EMPTY = { schema: SCHEMA, entries: [], foods: [], interventions: [], meals: [], workouts: [] };
+export const EMPTY = { schema: SCHEMA, entries: [], foods: [], interventions: [], meals: [], workouts: [], doseChanges: [] };
 export const now = () => new Date().toISOString();
 
 // Normalizes any older saved shape forward. Every row ends up with a stable id
@@ -27,8 +27,9 @@ export function migrate(raw) {
   d.workouts = (d.workouts || []).map((w) => ({ ...stamp(w), planKey: w.planKey || `${w.workout}|${w.details}` }));
   d.entries = (d.entries || []).map((e) => {
     const { sleep, ...rest } = e;
-    return { ...stamp(rest), doses: rest.doses || {}, drinks: rest.drinks || [], activityStatus: rest.activityStatus || {}, routineExtras: rest.routineExtras || [], extras: (rest.extras || []).map(stamp), extraWorkouts: (rest.extraWorkouts || []).map(stamp) };
+    return { ...stamp(rest), doses: rest.doses || {}, doseNotes: rest.doseNotes || {}, drinks: rest.drinks || [], activityStatus: rest.activityStatus || {}, routineExtras: rest.routineExtras || [], extras: (rest.extras || []).map(stamp), extraWorkouts: (rest.extraWorkouts || []).map(stamp) };
   });
+  d.doseChanges = d.doseChanges || [];
   d.deleted = d.deleted || [];
   d.schema = SCHEMA;
   return d;
@@ -139,11 +140,50 @@ export function changesOf(data) {
     if (i.start) (by[i.start] ||= []).push({ verb: "Started", name: i.name, kind: KIND[i.type] || i.type, id: i.id, test: i.status === "testing" || i.status === "established" || i.status === "discontinued" });
     if (i.end && i.end < today()) { const d = addDays(i.end, 1); (by[d] ||= []).push({ verb: "Stopped", name: i.name, kind: KIND[i.type] || i.type, id: i.id, test: false }); }
   });
-  // Dose changes, from the change log: a dose change is a change.
-  const units = Object.fromEntries(data.interventions.map((i) => [i.id, i.doseUnit || ""]));
-  (data.changes || []).filter((c) => c.tbl === "interventions" && c.action === "changed" && c.field === "dose_amount" && c.oldValue != null && c.newValue != null)
-    .forEach((c) => { const d = localDate(c.at); const it = data.interventions.find((i) => i.id === c.rowId); (by[d] ||= []).push({ verb: "Dose changed", name: `${c.name} ${c.oldValue}→${c.newValue}${units[c.rowId] ? " " + units[c.rowId] : ""}`, kind: KIND[it?.type] || "supplement", id: c.rowId, test: it?.status === "testing" }); });
+  // Dose changes: a dose change is a change.
+  const byId = Object.fromEntries(data.interventions.map((i) => [i.id, i]));
+  doseHistory(data).forEach((h) => { const it = byId[h.id]; (by[h.date] ||= []).push({ verb: "Dose changed", name: `${h.name} ${doseStepText(h)}`, kind: KIND[it?.type] || "supplement", id: h.id, test: it?.status === "testing", reason: h.reason }); });
   return Object.keys(by).sort().map((date) => ({ date, items: by[date] }));
+}
+
+// Every dose change for one Index item (or all, with no id), oldest first:
+// the date it took effect, the amount before and after, and the reason if
+// one was given. Changes made from the Index or the Day view are in
+// dose_changes; older ones, made before reasons were recorded, come from the
+// change log. The same edit shows up in both, so the log copy is skipped.
+export function doseHistory(data, id) {
+  const recs = (data.doseChanges || []).filter((r) => !id || r.interventionId === id)
+    .map((r) => ({ id: r.interventionId, name: r.name, date: r.date, from: r.fromAmount, to: r.toAmount, fromUnit: r.fromUnit || "", unit: r.toUnit || "", reason: r.reason || "", at: r.createdAt || "" }));
+  const units = Object.fromEntries(data.interventions.map((i) => [i.id, i.doseUnit || ""]));
+  const legacy = (data.changes || [])
+    .filter((c) => c.tbl === "interventions" && c.action === "changed" && c.field === "dose_amount" && c.oldValue != null && c.newValue != null && (!id || c.rowId === id))
+    .filter((c) => !recs.some((r) => r.id === c.rowId && Number(r.to) === Number(c.newValue) && Math.abs(new Date(r.at) - new Date(c.at)) < 15 * 60e3))
+    .map((c) => ({ id: c.rowId, name: c.name, date: localDate(c.at), from: Number(c.oldValue), to: Number(c.newValue), fromUnit: units[c.rowId] || "", unit: units[c.rowId] || "", reason: "", at: c.at || "" }));
+  return [...recs, ...legacy].sort((a, b) => a.date.localeCompare(b.date) || a.at.localeCompare(b.at));
+}
+// "200→400 mg", or "200 mg→1 g" when the unit changed too.
+export const doseStepText = (h) => `${h.from == null ? "set to " : fmtAmt(h.from) + (h.fromUnit && h.fromUnit !== h.unit ? " " + h.fromUnit : "") + "→"}${fmtAmt(h.to)}${h.unit ? " " + h.unit : ""}`;
+// The planned daily amount on a given day: today's dose, walked back past
+// every change that took effect after that day.
+export function doseOn(data, i, ds) {
+  let amt = i.doseAmount;
+  const h = doseHistory(data, i.id);
+  for (let k = h.length - 1; k >= 0 && h[k].date > ds; k--) amt = h[k].from;
+  return amt;
+}
+// Items taken (or done) at a different amount than planned that day. Split
+// doses only count when more than the day's total was taken: fewer portions
+// is a missed portion, not a different dose.
+export function offPlanDoses(data, e) {
+  const byId = Object.fromEntries(data.interventions.map((i) => [i.id, i]));
+  return Object.entries(e?.doses || {}).map(([id, amt]) => {
+    const i = byId[id];
+    if (!i || amt == null) return null;
+    const usual = doseOn(data, i, e.date);
+    if (usual == null) return null;
+    const diff = partsOf(i) > 1 ? amt > usual + 1e-9 : Math.abs(amt - usual) > 1e-9;
+    return diff ? { id, name: i.name, date: e.date, taken: amt, usual, unit: i.doseUnit || "", more: amt > usual, note: (e.doseNotes || {})[id] || "" } : null;
+  }).filter(Boolean);
 }
 // Anything at all recorded for the day (kept for future use). A day counts
 // as "missed" for the routine only once its ratings are filled in, or once

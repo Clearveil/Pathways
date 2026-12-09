@@ -163,6 +163,23 @@ function ReportView({ r, onBack }) {
           {c.timeline.length ? <ul className="r-timeline">{c.timeline.map((t, k) => <li key={k}><span>{fmtDay(t.date, { month: "short", day: "numeric" })}</span>{t.text}</li>)}</ul> : <p className="r-note">No changes to the routine in this period.</p>}
         </section>
 
+        {c.doseChanges?.length > 0 && <section className="r-section">
+          <h2>Dose changes</h2>
+          <table className="r-table">
+            <thead><tr><th>Date</th><th>Item</th><th>Change</th><th>Reason</th></tr></thead>
+            <tbody>{c.doseChanges.map((d, k) => <tr key={k}><td>{fmtDay(d.date, { month: "short", day: "numeric" })}</td><td>{d.name}</td><td>{d.change}</td><td>{d.reason || <span className="r-muted">no reason given</span>}</td></tr>)}</tbody>
+          </table>
+        </section>}
+
+        {c.offPlan?.length > 0 && <section className="r-section">
+          <h2>Days a different amount was taken</h2>
+          <table className="r-table">
+            <thead><tr><th>Date</th><th>Item</th><th>Taken</th><th>Usual</th><th>Why</th></tr></thead>
+            <tbody>{c.offPlan.map((d, k) => <tr key={k}><td>{fmtDay(d.date, { month: "short", day: "numeric" })}</td><td>{d.name}</td><td>{d.taken}</td><td>{d.usual}</td><td>{d.note || <span className="r-muted">—</span>}</td></tr>)}</tbody>
+          </table>
+          <p className="r-note">One-day amounts that differed from the usual dose at the time. The usual dose itself didn't change.</p>
+        </section>}
+
         {c.tests.length > 0 && <section className="r-section">
           <h2>Tests</h2>
           {c.tests.map((t, k) => (
