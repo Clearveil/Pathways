@@ -123,6 +123,9 @@ export const css = `
   .menu { position:absolute; top:calc(100% + 5px); right:0; z-index:20; min-width:210px; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:5px; box-shadow:0 6px 20px var(--shadow); }
   .menu button { display:block; width:100%; text-align:left; border:0; background:none; font:inherit; font-size:13px; color:var(--ink); padding:8px 10px; border-radius:8px; cursor:pointer; }
   .menu button:hover { background:var(--acc-soft); color:var(--acc-ink); }
+  .menu button.danger { color:var(--bad); border-top:1px solid var(--line2); border-radius:0 0 8px 8px; margin-top:3px; }
+  .menu button.danger:hover { background:var(--bad-soft); color:var(--bad); }
+  .btn.danger, .btn.danger:hover { background:var(--bad); border-color:var(--bad); color:var(--card); box-shadow:none; }
   .menu button small { display:block; font-size:11px; color:var(--mute); margin-top:2px; }
   .menu button:hover small { color:inherit; opacity:.75; }
   .menu button.cancel { color:var(--mute); border-top:1px solid var(--line2); border-radius:0 0 8px 8px; margin-top:3px; }

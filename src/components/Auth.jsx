@@ -6,13 +6,13 @@ import { normalizePhone, MARKETING_CONSENT } from "../lib/phone.js";
 
 // Sign in / create account. Email + password through Supabase Auth.
 // Nothing here touches app data; once a session exists, App renders the tracker.
-export default function Auth() {
+export default function Auth({ notice = "" }) {
   const [mode, setMode] = useState("signin"); // "signin" | "signup"
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState(notice);
   const [phone, setPhone] = useState("");
   const [texts, setTexts] = useState(false);   // marketing opt-in: unchecked unless they choose it
   let dark = false;

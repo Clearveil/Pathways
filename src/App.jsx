@@ -11,6 +11,7 @@ import Library from "./components/Library.jsx";
 import Trends from "./components/Trends.jsx";
 import Reports from "./components/Reports.jsx";
 import Menu from "./components/Menu.jsx";
+import DeleteAccount from "./components/DeleteAccount.jsx";
 import Modal from "./components/Modal.jsx";
 import { normalizePhone, formatPhone, MARKETING_CONSENT } from "./lib/phone.js";
 import PlanImport from "./components/PlanImport.jsx";
@@ -37,6 +38,7 @@ const withDoses = (list, extra) => [...(list || []), ...extra.filter((r) => !(li
 // The gate. Nothing below renders until Supabase says who is signed in.
 export default function App() {
   const [session, setSession] = useState(undefined); // undefined = still checking
+  const [notice, setNotice] = useState("");           // shown on the sign-in page after an account is erased
   useEffect(() => {
     if (LOCAL_ONLY) { setSession({ user: { id: "local", email: "browser-only mode" } }); return; }
     if (!supabase) return;
@@ -46,14 +48,14 @@ export default function App() {
   }, []);
   if (CONFIG_ERROR) return <div className="ht" style={{ padding: 30, maxWidth: 560, lineHeight: 1.5 }}><h2 style={{ marginTop: 0 }}>Pathways can't start</h2><p>{CONFIG_ERROR}</p></div>;
   if (session === undefined) return <div className="ht" style={{ padding: 30, color: "#8C8C8C" }}>Opening Pathways…</div>;
-  if (!session) return <Auth />;
+  if (!session) return <Auth notice={notice} />;
   // key= remounts the tracker if the user changes, so no state leaks between accounts.
-  return <HealthTracker key={session.user.id} session={session} />;
+  return <HealthTracker key={session.user.id} session={session} onDeleted={() => { setNotice("Your account and everything in it has been deleted."); setSession(null); }} />;
 }
 
 const PLAN_LABEL = { free: "Free", pro: "Pro" };
 
-function HealthTracker({ session }) {
+function HealthTracker({ session, onDeleted }) {
   const [data, setData] = useState(EMPTY);
   const [loaded, setLoaded] = useState(false);
   const [view, setView] = useState("day");
@@ -68,6 +70,10 @@ function HealthTracker({ session }) {
   const [planImport, setPlanImport] = useState(false);
   const [dataModal, setDataModal] = useState(false);
 
+  const [deleting, setDeleting] = useState(false);            // "Delete my account" window
+  const erasing = useRef(false);  // true while the account is being erased: hold all saves
+  const missed = useRef(false);   // something tried to save meanwhile
+
   const [syncing, setSyncing] = useState(false);
   const pending = useRef(0);      // saves in flight; don't pull while pushing
   const dataRef = useRef(data);   // latest data for the resume listener
@@ -77,7 +83,7 @@ function HealthTracker({ session }) {
   // if anything differs. Runs on open, when the app comes back to the
   // foreground, and when the cloud icon is tapped.
   const refresh = async (quiet = false) => {
-    if (pending.current > 0) return;
+    if (pending.current > 0 || erasing.current) return;
     setSyncing(true);
     try {
       const d = await store.load();
@@ -133,6 +139,7 @@ function HealthTracker({ session }) {
   const save = async (next) => {
     const prev = dataRef.current;
     setData(next);
+    if (erasing.current) { missed.current = true; return; }
     pending.current += 1;
     try {
       await store.saveAll(next);
@@ -172,8 +179,10 @@ function HealthTracker({ session }) {
   }, [data]);
   const dayN = openWindow?.start ? Math.max(1, Math.round((new Date(today()) - new Date(openWindow.start)) / 864e5) + 1) : null;
 
-  const exportJSON = async () => {
-    const reports = await store.listReports().catch(() => []);
+  // strict: used before deleting an account, where a backup that quietly
+  // left the reports out would be worse than an error.
+  const exportJSON = async (strict) => {
+    const reports = await store.listReports().catch((e) => { if (strict === true) throw e; return []; });
     const blob = new Blob([JSON.stringify({ ...data, reports }, null, 2)], { type: "application/json" });
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `pathways-${today()}.json`; a.click();
   };
@@ -212,6 +221,19 @@ function HealthTracker({ session }) {
     if (texts !== !!profile.marketing_texts) patch.marketing_consent_at = texts ? new Date().toISOString() : null;
     try { await store.updateProfile(patch); setProfile({ ...profile, ...patch }); setContact(null); setMsg("Saved"); setTimeout(() => setMsg(""), 1200); }
     catch (e) { setContact({ ...contact, err: e.message || "Couldn't save." }); }
+  };
+  // Erase the account. Saves are held while it runs, so an autosave can't
+  // write health data back to this device after it's been wiped. If it
+  // fails, anything held is saved as normal.
+  const deleteAccount = async (password) => {
+    erasing.current = true; missed.current = false;
+    try { await store.deleteAccount(password); }
+    catch (e) {
+      erasing.current = false;
+      if (missed.current) save(dataRef.current);
+      throw e;
+    }
+    onDeleted();
   };
   const signOut = () => { if (supabase) supabase.auth.signOut(); };
 
@@ -256,6 +278,7 @@ function HealthTracker({ session }) {
             <button onClick={openContact}>Phone & texts<small>{profile.phone ? formatPhone(profile.phone) + (profile.marketing_texts ? " · texts on" : "") : "Not added"}</small></button>
             {!LOCAL_ONLY && <button onClick={() => setShowPlan(true)}>View plan</button>}
             {!LOCAL_ONLY && <button onClick={signOut}>Sign out</button>}
+            <button className="danger" onClick={() => setDeleting(true)}>Delete my account</button>
           </Menu>
         </div>
       </header>
@@ -308,6 +331,7 @@ function HealthTracker({ session }) {
           </div>
         </Modal>
       )}
+      {deleting && <DeleteAccount onClose={() => setDeleting(false)} onBackup={() => exportJSON(true)} onDelete={deleteAccount} />}
       {showPlan && (
         <Modal title="Your plan" onClose={() => setShowPlan(false)}>
           <p style={{ margin: "0 0 6px" }}><b>{PLAN_LABEL[plan] || plan}</b> · {session.user.email}</p>

@@ -24,7 +24,9 @@ ideas not yet started. `HANDOFF.md` is the original brief.
   net. All storage goes through `src/lib/store.js`, mirrored by
   `store.local.js` for browser-only mode.
 - Never delete history. Removing an Index item archives it, and
-  `change_log` and `reports` are append-only.
+  `change_log`, `reports` and `dose_changes` are append-only. The one
+  exception is a person erasing their own account (`delete_my_account`),
+  which removes everything.
 - Monochrome design with a glow. Keep the meaning colours: testing is yellow,
   tolerated is green, not tolerated is red.
 

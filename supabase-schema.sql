@@ -380,3 +380,67 @@ revoke update, delete, truncate on public.dose_changes from authenticated, anon;
 -- Why a day's amount differed from the usual dose: { intervention_id: text }.
 alter table public.entries
   add column dose_notes jsonb not null default '{}';
+
+-- ---------------------------------------------------------------------------
+-- Migration `delete_my_account` (written 2026-12-19).
+-- ---------------------------------------------------------------------------
+-- The one exception to "never delete history": a person erasing their own
+-- account. Every table points at auth.users with "on delete cascade", so
+-- deleting the sign-in removes everything that belongs to it.
+
+-- Same function as before, plus the first check in the DELETE branch. Without
+-- it, erasing an account tries to log each removed row against an account
+-- that no longer exists, and the whole deletion is refused.
+create or replace function public.log_changes()
+returns trigger language plpgsql security definer
+set search_path = public
+as $$
+declare
+  o jsonb; n jsonb; k text; watch text[];
+begin
+  if tg_table_name = 'interventions' then
+    watch := array['name','type','dose_amount','dose_unit','dose_note','doses_per_day','days','times','start_date','end_date','status','intensity','archived_at'];
+  elsif tg_table_name = 'foods' then
+    watch := array['name','kind','size','category','status','confidence','archived_at'];
+  end if;
+
+  if tg_op = 'INSERT' then
+    n := to_jsonb(new);
+    insert into public.change_log (user_id, tbl, row_id, name, action, new_value)
+    values (new.user_id, tg_table_name, new.id, n->>'name', 'added', n - 'user_id' - 'updated_at');
+    return new;
+  elsif tg_op = 'DELETE' then
+    if not exists (select 1 from auth.users u where u.id = old.user_id) then
+      return old;  -- the account itself is being erased
+    end if;
+    o := to_jsonb(old);
+    insert into public.change_log (user_id, tbl, row_id, name, action, old_value)
+    values (old.user_id, tg_table_name, old.id, coalesce(o->>'name', o->>'date'), 'removed', o - 'user_id');
+    return old;
+  else
+    o := to_jsonb(old); n := to_jsonb(new);
+    foreach k in array watch loop
+      if (o->k) is distinct from (n->k) then
+        insert into public.change_log (user_id, tbl, row_id, name, action, field, old_value, new_value)
+        values (new.user_id, tg_table_name, new.id, n->>'name', 'changed', k, o->k, n->k);
+      end if;
+    end loop;
+    return new;
+  end if;
+end $$;
+
+-- Takes no input on purpose: it can only ever erase whoever is signed in.
+create or replace function public.delete_my_account()
+returns void language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  me uuid := auth.uid();
+begin
+  if me is null then
+    raise exception 'Not signed in' using errcode = '42501';
+  end if;
+  delete from auth.users where id = me;
+end $$;
+revoke execute on function public.delete_my_account() from public, anon;
+grant execute on function public.delete_my_account() to authenticated;

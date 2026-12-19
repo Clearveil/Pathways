@@ -13,7 +13,7 @@
 // click cheap and every data point a real row you can query.
 // ---------------------------------------------------------------------------
 import { supabase, LOCAL_ONLY } from "./supabase.js";
-import { localStore } from "./store.local.js";
+import { localStore, clearDevice } from "./store.local.js";
 import { KEY, EMPTY, migrate } from "./utils.js";
 import { doseLabel } from "./dose.js";
 
@@ -191,6 +191,23 @@ const supabaseStore = {
     const userId = await requireUser();
     const { error } = await supabase.from("profiles").update(patch).eq("id", userId);
     if (error) throw new Error(error.message);
+    return true;
+  },
+
+  // Erases the account and everything in it, for good. The password is
+  // checked first, so an unlocked phone isn't enough to do it.
+  async deleteAccount(password) {
+    const { data: s } = await supabase.auth.getSession();
+    if (!s.session) throw new Error("You're not signed in. Sign in again, then try once more.");
+    const { error: bad } = await supabase.auth.signInWithPassword({ email: s.session.user.email, password });
+    if (bad) throw new Error(bad.code === "invalid_credentials" ? "That password isn't right." : bad.message);
+    await queue; // let a save that's already on its way finish
+    const { error, status } = await supabase.rpc("delete_my_account");
+    // No answer at all: it may or may not have gone through, so say so.
+    if (error && !status) throw Object.assign(new Error("The connection dropped, so we can't tell if your account was deleted. Reconnect and try again. If your password no longer works, it's gone."), { unsure: true });
+    if (error) throw new Error(error.message);
+    await supabase.auth.signOut({ scope: "local" }).catch(() => {});
+    clearDevice();
     return true;
   },
 
