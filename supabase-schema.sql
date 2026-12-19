@@ -444,3 +444,48 @@ begin
 end $$;
 revoke execute on function public.delete_my_account() from public, anon;
 grant execute on function public.delete_my_account() to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Migration `phone_in_one_place` (2026-12-19).
+-- ---------------------------------------------------------------------------
+-- A phone number given at sign-up arrives as sign-up metadata. Supabase keeps
+-- that in auth.users and again in auth.identities, so "Remove number" left
+-- copies behind. handle_new_user still moves it into the profile; these keep
+-- it out of everywhere else, including when Supabase rewrites the metadata
+-- later in the same sign-up.
+create or replace function public.strip_contact_metadata()
+returns trigger language plpgsql
+set search_path = ''
+as $$
+begin
+  if tg_table_name = 'identities' then
+    new.identity_data := new.identity_data - 'phone' - 'marketing_texts';
+  else
+    new.raw_user_meta_data := new.raw_user_meta_data - 'phone' - 'marketing_texts';
+  end if;
+  return new;
+end $$;
+revoke execute on function public.strip_contact_metadata() from public, anon, authenticated;
+
+create trigger strip_contact_on_user_update
+  before update of raw_user_meta_data on auth.users
+  for each row execute function public.strip_contact_metadata();
+create trigger strip_contact_on_identity
+  before insert or update of identity_data on auth.identities
+  for each row execute function public.strip_contact_metadata();
+
+create or replace function public.handle_new_user()
+returns trigger language plpgsql security definer
+set search_path = public
+as $$
+declare
+  ph text := nullif(trim(new.raw_user_meta_data->>'phone'), '');
+  mk boolean := coalesce((new.raw_user_meta_data->>'marketing_texts')::boolean, false) and ph is not null;
+begin
+  insert into public.profiles (id, email, phone, marketing_texts, marketing_consent_at)
+  values (new.id, new.email, ph, mk, case when mk then now() else null end);
+  -- Any update of this column drops the phone, through the trigger above.
+  update auth.users set raw_user_meta_data = raw_user_meta_data where id = new.id;
+  return new;
+end $$;
+revoke execute on function public.handle_new_user() from public, anon, authenticated;
