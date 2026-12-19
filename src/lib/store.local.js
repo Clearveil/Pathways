@@ -2,14 +2,7 @@
 // (npm run dev:local) so the UI can be worked on without a Supabase account.
 // Same three functions and signatures as the Supabase store.
 import { KEY, migrate } from "./utils.js";
-
-// Wipes everything Pathways keeps in this browser. Used after an account is
-// erased, so nothing is left for the next person who signs in here.
-export const clearDevice = () => {
-  Object.keys(localStorage)
-    .filter((k) => k.startsWith(KEY) || k.startsWith("pathways:") || /^sb-.*-auth-token/.test(k))
-    .forEach((k) => localStorage.removeItem(k));
-};
+import { clearDevice } from "./unsynced.js";
 
 export const localStore = {
   async load() {

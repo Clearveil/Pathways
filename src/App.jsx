@@ -1,7 +1,8 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { supabase, LOCAL_ONLY, CONFIG_ERROR } from "./lib/supabase.js";
-import { today, EMPTY, migrate, KEY, uid, now } from "./lib/utils.js";
+import { today, EMPTY, migrate, uid, now } from "./lib/utils.js";
 import { store } from "./lib/store.js";
+import { unsynced } from "./lib/unsynced.js";
 import { css } from "./styles.js";
 import Auth from "./components/Auth.jsx";
 import Day from "./components/Day.jsx";
@@ -30,9 +31,6 @@ const mergeData = (base, extra) => {
     foods: merge(base.foods, extra.foods, "id"), interventions: merge(base.interventions, extra.interventions, "id"),
     meals: merge(base.meals, extra.meals, "id"), workouts: merge(base.workouts, extra.workouts, "id") };
 };
-const UNSYNCED = `${KEY}:unsynced`;
-const UNSYNCED_DOSES = `${KEY}:unsyncedDoses`;
-const pendingDoses = () => { try { return JSON.parse(localStorage.getItem(UNSYNCED_DOSES)) || []; } catch (e) { return []; } };
 const withDoses = (list, extra) => [...(list || []), ...extra.filter((r) => !(list || []).some((x) => x.id === r.id))];
 
 // The gate. Nothing below renders until Supabase says who is signed in.
@@ -56,6 +54,7 @@ export default function App() {
 const PLAN_LABEL = { free: "Free", pro: "Pro" };
 
 function HealthTracker({ session, onDeleted }) {
+  const me = session.user.id;
   const [data, setData] = useState(EMPTY);
   const [loaded, setLoaded] = useState(false);
   const [view, setView] = useState("day");
@@ -102,21 +101,21 @@ function HealthTracker({ session, onDeleted }) {
       try { if ((await store.pref("theme")) === "dark") setDark(true); } catch (e) {}
       const d = await refresh(true);
       if (!LOCAL_ONLY && d) {
-        let pend = null;
-        try { pend = JSON.parse(localStorage.getItem(UNSYNCED)); } catch (e) {}
+        unsynced.claimOld(me, d, mergeData);
+        const pend = unsynced.data(me);
         if (pend) {
           const merged = mergeData(d, migrate(pend));
           setData(merged);
-          try { await store.saveAll(merged); localStorage.removeItem(UNSYNCED); setMsg("Recovered changes that hadn't saved"); setTimeout(() => setMsg(""), 2500); } catch (e) {}
+          try { await store.saveAll(merged, me); unsynced.setData(me, null); setMsg("Recovered changes that hadn't saved"); setTimeout(() => setMsg(""), 2500); } catch (e) {}
         }
       }
       // Dose changes that couldn't be saved last time: try again, and keep
       // any that still fail on screen and on this device.
-      const pd = pendingDoses();
+      const pd = unsynced.doses(me);
       if (!LOCAL_ONLY && d && pd.length) {
         const left = [];
-        for (const r of pd) { try { await store.addDoseChange(r); } catch (e) { left.push(r); } }
-        if (left.length) localStorage.setItem(UNSYNCED_DOSES, JSON.stringify(left)); else localStorage.removeItem(UNSYNCED_DOSES);
+        for (const r of pd) { try { await store.addDoseChange(r, me); } catch (e) { left.push(r); } }
+        unsynced.setDoses(me, left);
         setData((x) => ({ ...x, doseChanges: withDoses(x.doseChanges, pd) }));
       }
       try { const p = await store.profile(); if (p?.plan) setPlan(p.plan); setProfile(p || {}); } catch (e) {}
@@ -142,15 +141,15 @@ function HealthTracker({ session, onDeleted }) {
     if (erasing.current) { missed.current = true; return; }
     pending.current += 1;
     try {
-      await store.saveAll(next);
-      if (!LOCAL_ONLY) localStorage.removeItem(UNSYNCED);
+      await store.saveAll(next, me);
+      if (!LOCAL_ONLY) unsynced.setData(me, null);
       setStorageOk(true); setMsg("Saved"); setTimeout(() => setMsg(""), 1200);
       if (next.interventions !== prev.interventions || next.foods !== prev.foods || next.entries.length < prev.entries.length) {
         store.loadChanges().then((changes) => setData((d) => ({ ...d, changes }))).catch(() => {});
       }
     } catch (e) {
       // Keep it on this device; it's merged back in and saved next time the app opens.
-      if (!LOCAL_ONLY) { try { const { changes, ...rest } = next; localStorage.setItem(UNSYNCED, JSON.stringify(rest)); } catch (e2) {} }
+      if (!LOCAL_ONLY) { const { changes, ...rest } = next; unsynced.setData(me, rest); }
       setStorageOk(false); setMsg(`Not saved yet — kept on this device and retried next time (${e.message || "database unreachable"})`);
     }
     pending.current -= 1;
@@ -162,9 +161,9 @@ function HealthTracker({ session, onDeleted }) {
     const r = { ...rec, id: rec.id || uid(), createdAt: rec.createdAt || now() };
     setData((d) => ({ ...d, doseChanges: withDoses(d.doseChanges, [r]) }));
     pending.current += 1;
-    try { await store.addDoseChange(r); }
+    try { await store.addDoseChange(r, me); }
     catch (e) {
-      try { localStorage.setItem(UNSYNCED_DOSES, JSON.stringify(withDoses(pendingDoses(), [r]))); } catch (e2) {}
+      unsynced.setDoses(me, withDoses(unsynced.doses(me), [r]));
       setStorageOk(false); setMsg(`Dose change kept on this device and saved next time (${e.message || "database unreachable"})`);
     }
     pending.current -= 1;
@@ -235,7 +234,12 @@ function HealthTracker({ session, onDeleted }) {
     }
     onDeleted();
   };
-  const signOut = () => { if (supabase) supabase.auth.signOut(); };
+  // Give a save that's under way a moment to reach the account first.
+  const signOut = async () => {
+    if (!supabase) return;
+    await Promise.race([store.settled(), new Promise((r) => setTimeout(r, 4000))]);
+    supabase.auth.signOut();
+  };
 
   if (!loaded) return <div className="ht" style={{ padding: 30, color: "#8C8C8C" }}>Opening Pathways…</div>;
 

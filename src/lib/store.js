@@ -13,7 +13,8 @@
 // click cheap and every data point a real row you can query.
 // ---------------------------------------------------------------------------
 import { supabase, LOCAL_ONLY } from "./supabase.js";
-import { localStore, clearDevice } from "./store.local.js";
+import { localStore } from "./store.local.js";
+import { clearDevice } from "./unsynced.js";
 import { KEY, EMPTY, migrate } from "./utils.js";
 import { doseLabel } from "./dose.js";
 
@@ -80,19 +81,23 @@ let last = {};
 // Saves run one at a time, in order, so two quick clicks can't race each other.
 let queue = Promise.resolve();
 
-async function requireUser() {
+// `owner` is whose data this is. If someone else has signed in since, stop:
+// one person's entries must never be saved into another's account.
+async function requireUser(owner) {
   const { data } = await supabase.auth.getSession();
   if (!data.session) throw new Error("not signed in");
+  if (owner && data.session.user.id !== owner) throw new Error("a different account is signed in");
   return data.session.user.id;
 }
 
-async function sync(data) {
-  const userId = await requireUser();
+async function sync(data, owner) {
+  const userId = await requireUser(owner);
+  const synced = last; // this account's record, even if another one loads meanwhile
   for (const key of Object.keys(TABLES)) {
     const { table, toRow } = TABLES[key];
     const rows = data[key] || [];
     if (rows.some((r) => !r.id)) throw new Error(`${key}: a row has no id`);
-    const prev = last[key] || new Map();
+    const prev = synced[key] || new Map();
     const next = new Map(rows.map((r) => [r.id, sig(r)]));
     const gone = [...prev.keys()].filter((id) => !next.has(id));
     const changed = rows.filter((r) => prev.get(r.id) !== next.get(r.id));
@@ -107,7 +112,7 @@ async function sync(data) {
       const { error } = await supabase.from(table).upsert(changed.map((r) => ({ user_id: userId, ...toRow(r) })), opts);
       if (error) throw new Error(error.message);
     }
-    last[key] = next;
+    synced[key] = next;
   }
   return true;
 }
@@ -132,11 +137,14 @@ const supabaseStore = {
     return d;
   },
 
-  saveAll(data) {
-    const run = queue.then(() => sync(data));
+  saveAll(data, owner) {
+    const run = queue.then(() => sync(data, owner));
     queue = run.catch(() => {}); // a failed save must not block the next one
     return run;
   },
+
+  // Resolves once every save already under way has finished or failed.
+  settled() { return queue; },
 
   // Append-only history of Index changes and removed days, written by the
   // database. Oldest first.
@@ -156,8 +164,8 @@ const supabaseStore = {
     const num = (v) => (v == null ? null : Number(v));
     return (data || []).map((r) => ({ id: r.id, interventionId: r.intervention_id, name: r.name, date: r.effective_date, fromAmount: num(r.from_amount), fromUnit: str(r.from_unit), toAmount: num(r.to_amount), toUnit: str(r.to_unit), reason: str(r.reason), createdAt: r.created_at }));
   },
-  async addDoseChange(r) {
-    const userId = await requireUser();
+  async addDoseChange(r, owner) {
+    const userId = await requireUser(owner);
     const { error } = await supabase.from("dose_changes").insert({ user_id: userId, id: r.id, intervention_id: r.interventionId, name: r.name, effective_date: r.date, from_amount: r.fromAmount ?? null, from_unit: nul(r.fromUnit), to_amount: r.toAmount ?? null, to_unit: nul(r.toUnit), reason: nul(r.reason), created_at: r.createdAt });
     // Already saved (a retry after a dropped connection): nothing to do.
     if (error && error.code !== "23505") throw new Error(error.message);
@@ -207,7 +215,7 @@ const supabaseStore = {
     if (error && !status) throw Object.assign(new Error("The connection dropped, so we can't tell if your account was deleted. Reconnect and try again. If your password no longer works, it's gone."), { unsure: true });
     if (error) throw new Error(error.message);
     await supabase.auth.signOut({ scope: "local" }).catch(() => {});
-    clearDevice();
+    clearDevice(s.session.user.id);
     return true;
   },
 

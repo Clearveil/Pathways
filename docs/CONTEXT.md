@@ -172,9 +172,12 @@ design and protected by RLS.
   drink test window runs from its switch to testing until its next status
   change. An Index item's test starts on its latest switch to testing.
 - **Saving:**
-  - A save that fails is kept in localStorage `health-tracker-v1:unsynced`
-    and merged back in on the next open. The newest change wins; nothing is
-    deleted.
+  - A save that fails is kept in localStorage under that person's account id
+    (`health-tracker-v1:unsynced:<user id>`, see `src/lib/unsynced.js`) and
+    merged back in when they next open the app. The newest change wins;
+    nothing is deleted.
+  - Every save names the account it belongs to, and is refused if a
+    different account has signed in since.
   - Notes save after typing pauses for 0.8 seconds, and also when the app is
     hidden.
 
