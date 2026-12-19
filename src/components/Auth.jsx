@@ -15,6 +15,7 @@ export default function Auth({ notice = "" }) {
   const [note, setNote] = useState(notice);
   const [phone, setPhone] = useState("");
   const [texts, setTexts] = useState(false);   // marketing opt-in: unchecked unless they choose it
+  const [adult, setAdult] = useState(false);   // 18+ and US, required to create an account (matches the privacy policy)
   let dark = false;
   try { dark = localStorage.getItem(`${KEY}:theme`) === "dark"; } catch (e) {}
 
@@ -23,6 +24,7 @@ export default function Auth({ notice = "" }) {
     setErr(""); setNote(""); setBusy(true);
     try {
       if (mode === "signup") {
+        if (!adult) throw new Error("To create an account, tick the box to confirm you're 18 or older and live in the US.");
         const ph = normalizePhone(phone);
         if (!ph.ok) throw new Error("That phone number doesn't look right. Use 10 digits, or include the country code with a +.");
         // Phone and consent ride along as user metadata; a database trigger
@@ -40,7 +42,7 @@ export default function Auth({ notice = "" }) {
     setBusy(false);
   };
 
-  const flip = () => { setMode(mode === "signup" ? "signin" : "signup"); setErr(""); setNote(""); };
+  const flip = () => { setMode(mode === "signup" ? "signin" : "signup"); setAdult(false); setErr(""); setNote(""); };
 
   return (
     <div className={"ht auth" + (dark ? " dark" : "")}>
@@ -63,6 +65,10 @@ export default function Auth({ notice = "" }) {
           <label className={"consent" + (phone.trim() ? "" : " disabled")}>
             <input type="checkbox" checked={texts && !!phone.trim()} disabled={!phone.trim()} onChange={(e) => setTexts(e.target.checked)} />
             <span>{MARKETING_CONSENT}</span>
+          </label>
+          <label className="consent">
+            <input type="checkbox" required checked={adult} onChange={(e) => setAdult(e.target.checked)} />
+            <span>I'm 18 or older and live in the US. (Required)</span>
           </label>
         </>}
         {err && <div className="warn">{err}</div>}
