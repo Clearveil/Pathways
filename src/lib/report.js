@@ -5,13 +5,9 @@
 import { addDays, today, logged, scheduleLabel, isActivity, usesStatus, scheduledOn, changesOf, testWindows, testStart, localDate, KIND_LABEL, INT_TYPE, doseHistory, doseStepText, offPlanDoses } from "./utils.js";
 import { doseLabel, fmtAmt, unitFor } from "./dose.js";
 import { buildInsights } from "./insights.js";
+import { CORE_MEASURES, allOwnMeasures, ratingOf } from "./measures.js";
 
-export const REPORT_MEASURES = [
-  { key: "energy", label: "Energy", higherBetter: true },
-  { key: "inflammation", label: "Inflammation", higherBetter: false },
-  { key: "clarity", label: "Mental clarity", higherBetter: true },
-  { key: "stress", label: "Stress", higherBetter: false },
-];
+export const REPORT_MEASURES = CORE_MEASURES;
 const dayDiff = (a, b) => Math.round((new Date(b + "T12:00:00") - new Date(a + "T12:00:00")) / 864e5);
 const mean = (xs) => { const v = xs.filter((x) => x != null); return v.length ? Math.round((v.reduce((s, x) => s + x, 0) / v.length) * 10) / 10 : null; };
 export const fmtDay = (ds, opts = { month: "short", day: "numeric", year: "numeric" }) => new Date(ds + "T12:00:00").toLocaleDateString("en-US", opts);
@@ -27,9 +23,12 @@ export function buildReport(data, { from, to, title, email }) {
   const byId = Object.fromEntries(data.interventions.map((i) => [i.id, i]));
 
   // ---- at a glance
-  const measures = REPORT_MEASURES.map((m) => {
-    const vals = E.map((e) => e[m.key]).filter((v) => v != null);
-    return { ...m, avg: mean(vals), prev: mean(P.map((e) => e[m.key])), min: vals.length ? Math.min(...vals) : null, max: vals.length ? Math.max(...vals) : null, n: vals.length };
+  // Their own ratings are included if any were given in the period, even for
+  // something they've since stopped tracking.
+  const rated = [...REPORT_MEASURES, ...allOwnMeasures(data)];
+  const measures = rated.map((m) => {
+    const vals = E.map((e) => ratingOf(e, m.key)).filter((v) => v != null);
+    return { ...m, avg: mean(vals), prev: mean(P.map((e) => ratingOf(e, m.key))), min: vals.length ? Math.min(...vals) : null, max: vals.length ? Math.max(...vals) : null, n: vals.length };
   }).filter((m) => m.n > 0);
   const flareDays = E.filter((e) => e.flare);
   const prevFlareRate = P.length ? P.filter((e) => e.flare).length / P.length : null;
@@ -45,8 +44,9 @@ export function buildReport(data, { from, to, title, email }) {
 
   // ---- daily rows: chart, appendix and CSV
   const names = (ids) => (ids || []).map((id) => byId[id]?.name).filter(Boolean);
+  const daysRated = [...REPORT_MEASURES, ...allOwnMeasures(data).filter((m) => inRange.some((e) => ratingOf(e, m.key) != null))];
   const daily = inRange.map((e) => ({
-    date: e.date, energy: e.energy ?? null, inflammation: e.inflammation ?? null, clarity: e.clarity ?? null, stress: e.stress ?? null,
+    date: e.date, ...Object.fromEntries(daysRated.map((m) => [m.key, ratingOf(e, m.key)])),
     flare: e.flare ? (e.severity || 1) : null, activity: e.activity || "", notes: (e.notes || "").trim(),
     taken: names(e.taken).map((n) => { const id = data.interventions.find((i) => i.name === n)?.id; const d = (e.doses || {})[id]; return d != null ? `${n} (${d}${byId[id]?.doseUnit ? " " + byId[id].doseUnit : ""})` : n; }),
     done: Object.entries(e.activityStatus || {}).filter(([, s]) => s === "done" || s === "modified").map(([id]) => byId[id]?.name).filter(Boolean),
@@ -65,6 +65,13 @@ export function buildReport(data, { from, to, title, email }) {
   (data.changes || []).forEach((c) => {
     const d = localDate(c.at);
     if (c.tbl === "entries" && c.action === "removed") return push(d, `Removed the log for ${fmtDay(c.name, { month: "short", day: "numeric" })}`);
+    if (c.tbl === "measures") {
+      if (c.action === "added" || (c.field === "archived_at" && !c.newValue)) return push(d, `Started tracking ${c.name}`);
+      if (c.field === "archived_at") return push(d, `Stopped tracking ${c.name}`);
+      if (c.field === "name") return push(d, `Renamed ${c.oldValue} to ${c.newValue} (something you rate)`);
+      if (c.field === "higher_better") return push(d, `${c.name}: now ${c.newValue ? "higher" : "lower"} is better`);
+      return;
+    }
     if (c.action === "changed" && c.field === "archived_at" && c.newValue) return push(d, `Removed ${c.name} from the Index`);
     if (c.action !== "changed" || ["dose_amount", "start_date", "end_date", "archived_at"].includes(c.field)) return;
     if (c.tbl === "foods" && c.field === "status") return push(d, `${c.name}: ${c.oldValue || "—"} → ${c.newValue}`);
@@ -123,7 +130,7 @@ export function buildReport(data, { from, to, title, email }) {
   return {
     version: 1, title: title || "", from, to, generatedAt: new Date().toISOString(), email: email || "",
     daysInRange: len, daysLogged: E.length, summary: bits.join(". ") + ".",
-    measures, flares: flareDays.map((e) => ({ date: e.date, severity: e.severity || null, notes: (e.notes || "").trim() })),
+    measures, ownColumns: daysRated.filter((m) => m.own).map((m) => ({ key: m.key, label: m.label })), flares: flareDays.map((e) => ({ date: e.date, severity: e.severity || null, notes: (e.notes || "").trim() })),
     daily, timeline, tests, findings, routine, foods: tol("food"), drinks: tol("drink"),
     doseChanges, offPlan,
   };
@@ -132,8 +139,8 @@ export function buildReport(data, { from, to, title, email }) {
 // Spreadsheet version: one row per day, every field.
 export function reportCSV(c) {
   const q = (v) => { const s = Array.isArray(v) ? v.join("; ") : v == null ? "" : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  const head = ["date", "energy", "inflammation", "mental_clarity", "stress", "flare_severity", "activity_level", "taken", "different_from_usual_dose", "dose_changes", "activities_done", "activities_skipped", "one_offs", "food", "drinks", "notes"];
+  const head = ["date", "energy", "inflammation", "mental_clarity", "stress", "flare_severity", "activity_level", "taken", "different_from_usual_dose", "dose_changes", "activities_done", "activities_skipped", "one_offs", "food", "drinks", "notes", ...(c.ownColumns || []).map((m) => q(m.label))];
   const changesOn = (date) => (c.doseChanges || []).filter((x) => x.date === date).map((x) => `${x.name} ${x.change}${x.reason ? `: ${x.reason}` : ""}`);
-  const rows = c.daily.map((d) => [d.date, d.energy, d.inflammation, d.clarity, d.stress, d.flare, d.activity, d.taken, d.differentDoses || [], changesOn(d.date), d.done, d.skipped, d.oneOffs, d.food, d.drinks, d.notes].map(q).join(","));
+  const rows = c.daily.map((d) => [d.date, d.energy, d.inflammation, d.clarity, d.stress, d.flare, d.activity, d.taken, d.differentDoses || [], changesOn(d.date), d.done, d.skipped, d.oneOffs, d.food, d.drinks, d.notes, ...(c.ownColumns || []).map((m) => d[m.key])].map(q).join(","));
   return [head.join(","), ...rows].join("\n");
 }

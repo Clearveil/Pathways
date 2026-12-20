@@ -489,3 +489,110 @@ begin
   return new;
 end $$;
 revoke execute on function public.handle_new_user() from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Migration `own_measures` (2026-12-19).
+-- ---------------------------------------------------------------------------
+-- Things a person chooses to rate each day (headache, nausea, joint pain...),
+-- next to the four built-in ratings. The name and direction live here; each
+-- day's numbers live in entries.custom as { measure id: 1..10 }, so renaming
+-- one never touches past ratings.
+create table public.measures (
+  user_id       uuid not null references auth.users on delete cascade,
+  id            text not null,
+  name          text not null check (char_length(btrim(name)) between 1 and 40),
+  higher_better boolean not null default false,
+  archived_at   timestamptz,               -- "Remove" archives; ratings are kept
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now(),
+  primary key (user_id, id)
+);
+alter table public.measures enable row level security;
+create policy "measures: read own" on public.measures for select to authenticated using ((select auth.uid()) = user_id);
+create policy "measures: add own" on public.measures for insert to authenticated with check ((select auth.uid()) = user_id);
+create policy "measures: change own" on public.measures for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+revoke all on public.measures from anon;
+revoke delete, truncate on public.measures from authenticated;
+
+create trigger t_measures before update on public.measures for each row execute function public.touch_updated_at();
+
+-- Only whole numbers from 1 to 10, the same as every other rating.
+create or replace function public.valid_ratings(r jsonb)
+returns boolean language plpgsql immutable
+set search_path = ''
+as $$
+declare v jsonb;
+begin
+  if r is null or jsonb_typeof(r) <> 'object' then return false; end if;
+  for v in select value from jsonb_each(r) loop
+    if jsonb_typeof(v) <> 'number' then return false; end if;
+    if (v::text)::numeric not between 1 and 10 or (v::text)::numeric % 1 <> 0 then return false; end if;
+  end loop;
+  return true;
+end $$;
+
+alter table public.entries
+  add column custom jsonb not null default '{}',
+  add constraint entries_custom_ratings check (public.valid_ratings(custom));
+
+-- At most 10 in use at a time. Checked after the whole save, so swapping one
+-- for another in a single save works; the lock stops two devices adding an
+-- eleventh at the same moment.
+create or replace function public.enforce_measure_limit()
+returns trigger language plpgsql
+set search_path = ''
+as $$
+begin
+  perform pg_advisory_xact_lock(hashtextextended('measures:' || new.user_id::text, 0));
+  if (select count(*) from public.measures m where m.user_id = new.user_id and m.archived_at is null) > 10 then
+    raise exception 'You can track up to 10 things of your own at a time.' using errcode = 'check_violation';
+  end if;
+  return new;
+end $$;
+revoke execute on function public.enforce_measure_limit() from public, anon, authenticated;
+create trigger t_measure_limit after insert or update on public.measures
+  for each row when (new.archived_at is null) execute function public.enforce_measure_limit();
+
+-- Same function as before, plus measures in the list of what to watch.
+create or replace function public.log_changes()
+returns trigger language plpgsql security definer
+set search_path = public
+as $$
+declare
+  o jsonb; n jsonb; k text; watch text[];
+begin
+  if tg_table_name = 'interventions' then
+    watch := array['name','type','dose_amount','dose_unit','dose_note','doses_per_day','days','times','start_date','end_date','status','intensity','archived_at'];
+  elsif tg_table_name = 'foods' then
+    watch := array['name','kind','size','category','status','confidence','archived_at'];
+  elsif tg_table_name = 'measures' then
+    watch := array['name','higher_better','archived_at'];
+  end if;
+
+  if tg_op = 'INSERT' then
+    n := to_jsonb(new);
+    insert into public.change_log (user_id, tbl, row_id, name, action, new_value)
+    values (new.user_id, tg_table_name, new.id, n->>'name', 'added', n - 'user_id' - 'updated_at');
+    return new;
+  elsif tg_op = 'DELETE' then
+    if not exists (select 1 from auth.users u where u.id = old.user_id) then
+      return old;  -- the account itself is being erased
+    end if;
+    o := to_jsonb(old);
+    insert into public.change_log (user_id, tbl, row_id, name, action, old_value)
+    values (old.user_id, tg_table_name, old.id, coalesce(o->>'name', o->>'date'), 'removed', o - 'user_id');
+    return old;
+  else
+    o := to_jsonb(old); n := to_jsonb(new);
+    foreach k in array watch loop
+      if (o->k) is distinct from (n->k) then
+        insert into public.change_log (user_id, tbl, row_id, name, action, field, old_value, new_value)
+        values (new.user_id, tg_table_name, new.id, n->>'name', 'changed', k, o->k, n->k);
+      end if;
+    end loop;
+    return new;
+  end if;
+end $$;
+
+create trigger t_log_measures after insert or update or delete on public.measures
+  for each row execute function public.log_changes();

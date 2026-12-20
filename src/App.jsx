@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import { supabase, LOCAL_ONLY, CONFIG_ERROR } from "./lib/supabase.js";
 import { today, EMPTY, migrate, uid, now } from "./lib/utils.js";
 import { store } from "./lib/store.js";
+import { mergeData } from "./lib/merge.js";
 import { unsynced } from "./lib/unsynced.js";
 import { css } from "./styles.js";
 import Auth from "./components/Auth.jsx";
@@ -18,19 +19,6 @@ import { normalizePhone, formatPhone, MARKETING_CONSENT } from "./lib/phone.js";
 import PlanImport from "./components/PlanImport.jsx";
 import { Share, Sun, Moon, User, CloudCheck, CloudOff, Check, Drive, Upload, Download, Flask } from "./components/Icons.jsx";
 
-// Last-write-wins merge by updatedAt, never deleting anything. Used for
-// importing a backup and for recovering saves that failed while offline.
-const mergeData = (base, extra) => {
-  const merge = (mine, theirs, key) => {
-    const by = new Map((mine || []).map((x) => [x[key], x]));
-    (theirs || []).forEach((t) => { const m = by.get(t[key]); if (!m || (t.updatedAt || "") > (m.updatedAt || "")) by.set(t[key], t); });
-    return [...by.values()];
-  };
-  return { ...base,
-    entries: merge(base.entries, extra.entries, "date").sort((x, y) => x.date.localeCompare(y.date)),
-    foods: merge(base.foods, extra.foods, "id"), interventions: merge(base.interventions, extra.interventions, "id"),
-    meals: merge(base.meals, extra.meals, "id"), workouts: merge(base.workouts, extra.workouts, "id") };
-};
 const withDoses = (list, extra) => [...(list || []), ...extra.filter((r) => !(list || []).some((x) => x.id === r.id))];
 
 // The gate. Nothing below renders until Supabase says who is signed in.
@@ -144,7 +132,7 @@ function HealthTracker({ session, onDeleted }) {
       await store.saveAll(next, me);
       if (!LOCAL_ONLY) unsynced.setData(me, null);
       setStorageOk(true); setMsg("Saved"); setTimeout(() => setMsg(""), 1200);
-      if (next.interventions !== prev.interventions || next.foods !== prev.foods || next.entries.length < prev.entries.length) {
+      if (next.interventions !== prev.interventions || next.foods !== prev.foods || next.measures !== prev.measures || next.entries.length < prev.entries.length) {
         store.loadChanges().then((changes) => setData((d) => ({ ...d, changes }))).catch(() => {});
       }
     } catch (e) {

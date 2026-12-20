@@ -55,7 +55,7 @@ discussed), first as a web app, then possibly as an app-store app.
 - Storage boundary: everything goes through `src/lib/store.js` (Supabase).
   `src/lib/store.local.js` is a browser-only twin used by `npm run dev:local`,
   so the app can be previewed without an account. The app works with one data
-  object, `{entries, foods, interventions, meals, workouts, changes}`. The
+  object, `{entries, foods, interventions, meals, workouts, measures, changes}`. The
   store compares each row's fingerprint and only saves rows that changed.
   `migrate()` in `utils.js` upgrades old data shapes forward.
 
@@ -70,6 +70,8 @@ discussed), first as a web app, then possibly as an app-store app.
 | `src/lib/insights.js` | Honest insight engine. Groups: Macro, Micro, No clear difference, Still collecting, Notes |
 | `src/lib/utils.js` | Dates, `migrate`, schedules, `testWindows`, `testStart`, `changesOf` |
 | `src/lib/dose.js` | Dose parsing, units, splitting into portions |
+| `src/components/Measures.jsx` + `src/lib/measures.js` | "Things you track": up to 10 ratings of a person's own, with names, direction, limits and line styles |
+| `src/lib/merge.js` | Newest-wins merge for backups and recovered saves |
 | `src/lib/phone.js` | Phone normalising and the marketing-consent text |
 | `src/styles.js` | All CSS, including dark theme and print |
 | `supabase-schema.sql` | Reference copy of the full schema and all migrations |
@@ -89,6 +91,10 @@ discussed), first as a web app, then possibly as an app-store app.
   7. activity_intensity
   8. profile_phone_and_consent
   9. change_log_archive_reports
+  10. dose_changes_with_reasons
+  11. delete_my_account
+  12. phone_in_one_place
+  13. own_measures
 - **Tables:** profiles, entries, foods, interventions, meal_plan, workout_plan,
   change_log (written by triggers, read-only to the browser), and reports
   (read and insert only).
@@ -155,6 +161,7 @@ design and protected by RLS.
   - Flare and severity; activity level plus `activity_auto`.
   - `taken[]` with `doses{}` (split-dose portions); `activity_status{}`
     (done / skipped / blank, used for treatments and activities).
+  - `custom` = their own ratings, `{measure id: 1..10}`. A blank is left out, never 0.
   - Extras (food with qty), drinks, `extra_workouts`, `routine_extras`
     ("just today" items), notes.
 - **Interventions** have `type` supplement | medication | treatment | activity.
@@ -164,6 +171,12 @@ design and protected by RLS.
     `recommended_by`; `archived_at`.
 - **Foods** have `kind` food | drink, `size`, and status unknown / testing /
   tolerated / not tolerated, plus `archived_at`.
+- **Measures** (a person's own ratings): name, `higher_better`, `archived_at`.
+  - At most 10 in use; the database enforces it. Remove archives, never deletes.
+  - Insights compare a rating only if it was filled in on at least 5 days and
+    half the days on each side. Their own ratings also have to beat chance
+    (`beyondChance`), with a bar that rises with how many they track, because
+    with 14 ratings the biggest gap is often luck. Don't loosen this.
 - **Activity level for the day:** the hardest activity marked done sets it.
   The auto level follows activities, and a manual choice can only be raised,
   never lowered.

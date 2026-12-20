@@ -2,6 +2,8 @@ import { useState, useEffect, useRef } from "react";
 import { today, addDays, uid, now, ACTIVITY, INT_TYPE, KIND_LABEL, activeOn, isActivity, mealKey, woKey, logged, fmtLong, fmtTime, doseOn, doseHistory } from "../lib/utils.js";
 import { Trash } from "./Icons.jsx";
 import Repeat from "./Repeat.jsx";
+import Measures from "./Measures.jsx";
+import { ownMeasures } from "../lib/measures.js";
 import { DOSE_UNITS, TIME_UNITS, doseLabel, doseStep, fmtAmt, partsOf, portionOf, unitFor } from "../lib/dose.js";
 
 // The day's overall activity level, taken from what was actually done:
@@ -32,12 +34,12 @@ function recent(entries, date, pick, key, limit = 8, days = 45) {
   return out;
 }
 
-// A 1-10 rating row. All four daily ratings share it so they look and
-// behave identically.
-function Scale({ label, hint, value, onPick, max = 10 }) {
+// A 1-10 rating row. Every daily rating shares it so they look and behave
+// the same. With onClear, tapping the chosen number again takes it back.
+function Scale({ label, hint, value, onPick, onClear, max = 10 }) {
   return (
     <div className="ht-field">{label}{hint && <span className="hint" style={{ marginTop: -4 }}>{hint}</span>}
-      <div className="scale">{Array.from({ length: max }, (_, k) => k + 1).map((n) => <button key={n} type="button" className={value === n ? "on" : ""} onClick={() => onPick(n)}>{n}</button>)}</div>
+      <div className="scale">{Array.from({ length: max }, (_, k) => k + 1).map((n) => <button key={n} type="button" className={value === n ? "on" : ""} aria-pressed={value === n} aria-label={`${label} ${n}`} onClick={() => value === n && onClear ? onClear() : onPick(n)}>{n}</button>)}</div>
     </div>
   );
 }
@@ -75,6 +77,7 @@ export default function Day({ data, save, recordDoseChange, date, setDate }) {
   const existing = data.entries.find((e) => e.date === date);
   const [f, setF] = useState(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const [tracking, setTracking] = useState(false);   // "Things you track" window
   const [addingMeal, setAddingMeal] = useState(false);
   const [newMeal, setNewMeal] = useState({ meal: "", items: "" });
   const [editingExtra, setEditingExtra] = useState(null); // id of the off-plan food being edited
@@ -91,7 +94,7 @@ export default function Day({ data, save, recordDoseChange, date, setDate }) {
   const blankRoutine = { mode: "", pick: "", name: "", kind: "supplement", amount: "", unit: "mg" };
   const [newRoutine, setNewRoutine] = useState(blankRoutine);
   useEffect(() => { setConfirmRemove(false); setAddingRoutine(false); }, [date]);
-  useEffect(() => { setF(existing || { date, energy: null, inflammation: null, clarity: null, stress: null, flare: false, severity: 3, activity: "", activityNote: "", notes: "", taken: [], doses: {}, meals: [], extras: [], drinks: [], activityStatus: {}, routineExtras: [] }); }, [date, existing]);
+  useEffect(() => { setF(existing || { date, energy: null, inflammation: null, clarity: null, stress: null, custom: {}, flare: false, severity: 3, activity: "", activityNote: "", notes: "", taken: [], doses: {}, meals: [], extras: [], drinks: [], activityStatus: {}, routineExtras: [] }); }, [date, existing]);
   // Saving as you go. Taps save at once; typed notes save 0.8s after you
   // stop, on leaving the field, and before the app is hidden, so switching
   // apps or a resume-sync can never drop what you wrote.
@@ -114,6 +117,10 @@ export default function Day({ data, save, recordDoseChange, date, setDate }) {
   saveRef.current = () => saveEntry({ ...fRef.current, date });
   const setTyped = (k, v) => { setF((p) => ({ ...p, [k]: v })); clearTimeout(typing.current); typing.current = setTimeout(() => { typing.current = null; saveRef.current(); }, 800); };
   const isLogged = logged(existing);
+  // Their own ratings. A blank is left out altogether, never saved as a number.
+  const own = ownMeasures(data);
+  const setOwn = (id, n) => { const custom = { ...(f.custom || {}) }; if (n == null) delete custom[id]; else custom[id] = n; setNow("custom", custom); };
+  const ratedSome = f.inflammation != null || f.clarity != null || f.stress != null || Object.keys(f.custom || {}).length > 0;
   const saveEntry = (next) => { const row = { ...next, id: next.id || uid(), updatedAt: now() }; setF(row); save({ ...data, entries: [...data.entries.filter((e) => e.date !== date), row].sort((a, b) => a.date.localeCompare(b.date)) }); };
   // Drops the whole entry for this day: ratings, notes, checklists, extras.
   // Plans stay; they belong to the calendar, not the day.
@@ -397,6 +404,7 @@ export default function Day({ data, save, recordDoseChange, date, setDate }) {
 
   return (
     <>
+      {tracking && <Measures data={data} save={save} onClose={() => setTracking(false)} />}
       <div className="ht-nav">
         <button onClick={() => setDate(addDays(date, -1))}>‹</button>
         <button onClick={() => setDate(addDays(date, 1))}>›</button>
@@ -410,6 +418,9 @@ export default function Day({ data, save, recordDoseChange, date, setDate }) {
           <Scale label="Inflammation" hint="1 is none, 10 is the worst you get" value={f.inflammation} onPick={(n) => setNow("inflammation", n)} />
           <Scale label="Mental clarity" hint="1 is fog, 10 is sharp" value={f.clarity} onPick={(n) => setNow("clarity", n)} />
           <Scale label="Stress" hint="1 is calm, 10 is overwhelmed" value={f.stress} onPick={(n) => setNow("stress", n)} />
+          {own.map((m) => <Scale key={m.id} label={m.label} hint={m.higherBetter ? "1 is the lowest, 10 is the best" : "1 is none, 10 is the worst you get"} value={f.custom?.[m.id] ?? null} onPick={(n) => setOwn(m.id, n)} onClear={() => setOwn(m.id, null)} />)}
+          <button type="button" className="ht-link own-manage" onClick={() => setTracking(true)}>{own.length ? "Edit what you track" : "+ Track something of your own"}</button>
+          {ratedSome && f.energy == null && <p className="hint own-note">Rate your energy too, so this day counts in Trends and insights.</p>}
           <div className="ht-row">
             <div className="ht-field">Flare
               <select value={f.flare ? "yes" : "no"} onChange={(e) => setNow("flare", e.target.value === "yes")}><option value="no">No</option><option value="yes">Yes</option></select>

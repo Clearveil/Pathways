@@ -221,6 +221,15 @@ export const css = `
   .consent { display:flex; gap:10px; align-items:flex-start; font-size:12px; line-height:1.45; color:var(--ink2); margin:-4px 0 14px; cursor:pointer; }
   .consent input { margin-top:2px; width:16px; height:16px; flex-shrink:0; accent-color:var(--acc); }
   .consent.disabled { opacity:.5; cursor:default; }
+  .own-manage { margin:-4px 0 12px -8px; }
+  .own-note { margin:-4px 0 12px; }
+  .own-list li { align-items:center; flex-wrap:wrap; }
+  .own-list small { display:block; font-size:11px; }
+  .own-list .rname { overflow-wrap:anywhere; }
+  .own-acts { white-space:nowrap; }
+  .modal .range-row { margin:0; }
+  .r-wide { overflow-x:auto; }
+  .r-wide th { overflow-wrap:anywhere; }
   .archived { margin-top:10px; padding-top:6px; border-top:1px dashed var(--line2); }
   .archived .ht-link { font-size:12px; }
   .autosave { font-size:12px; }

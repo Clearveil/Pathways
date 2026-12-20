@@ -7,7 +7,7 @@
 //   pref(key, val)  -> device-local preferences (theme), still localStorage
 //
 // The app still thinks in one big object { entries, foods, interventions,
-// meals, workouts }. This file translates each collection to and from a
+// meals, workouts, measures }. This file translates each collection to and from a
 // normalized table, and on save only sends rows that actually changed since
 // the last sync, plus deletes for rows that disappeared. That keeps every
 // click cheap and every data point a real row you can query.
@@ -33,7 +33,7 @@ const TABLES = {
       energy: e.energy ?? null, inflammation: e.inflammation ?? null, clarity: e.clarity ?? null, stress: e.stress ?? null,
       flare: !!e.flare, severity: e.severity ?? null,
       activity: nul(e.activity), activity_auto: !!e.activityAuto, activity_note: nul(e.activityNote), notes: nul(e.notes),
-      taken: e.taken || [], doses: e.doses || {}, dose_notes: e.doseNotes || {}, meals_done: e.meals || [], wo_status: e.woStatus || {},
+      taken: e.taken || [], doses: e.doses || {}, custom: e.custom || {}, dose_notes: e.doseNotes || {}, meals_done: e.meals || [], wo_status: e.woStatus || {},
       extras: e.extras || [], extra_workouts: e.extraWorkouts || [], drinks: e.drinks || [], activity_status: e.activityStatus || {}, routine_extras: e.routineExtras || [],
       updated_at: stamp(e.updatedAt),
     }),
@@ -41,7 +41,7 @@ const TABLES = {
       id: r.id, date: r.date,
       energy: r.energy, inflammation: r.inflammation, clarity: r.clarity, stress: r.stress, flare: r.flare, severity: r.severity,
       activity: str(r.activity), activityAuto: !!r.activity_auto, activityNote: str(r.activity_note), notes: str(r.notes),
-      taken: r.taken || [], doses: r.doses || {}, doseNotes: r.dose_notes || {}, meals: r.meals_done || [], woStatus: r.wo_status || {},
+      taken: r.taken || [], doses: r.doses || {}, custom: r.custom || {}, doseNotes: r.dose_notes || {}, meals: r.meals_done || [], woStatus: r.wo_status || {},
       extras: r.extras || [], extraWorkouts: r.extra_workouts || [], drinks: r.drinks || [], activityStatus: r.activity_status || {}, routineExtras: r.routine_extras || [],
       updatedAt: stamp(r.updated_at),
     }),
@@ -65,6 +65,13 @@ const TABLES = {
     table: "workout_plan", order: "date",
     toRow: (w) => ({ id: w.id, date: w.date, workout: w.workout, details: nul(w.details), plan_key: w.planKey || `${w.workout}|${w.details}`, updated_at: stamp(w.updatedAt) }),
     fromRow: (r) => ({ id: r.id, date: r.date, workout: r.workout, details: str(r.details), planKey: r.plan_key, updatedAt: stamp(r.updated_at) }),
+  },
+  // Last on purpose: if the database refuses one (more than 10 in use), the
+  // day's entry has already been saved.
+  measures: {
+    table: "measures", order: "created_at",
+    toRow: (m) => ({ id: m.id, name: m.name, higher_better: !!m.higherBetter, archived_at: m.archivedAt || null, created_at: stamp(m.createdAt), updated_at: stamp(m.updatedAt) }),
+    fromRow: (r) => ({ id: r.id, name: r.name, higherBetter: r.higher_better, archivedAt: r.archived_at || "", createdAt: stamp(r.created_at), updatedAt: stamp(r.updated_at) }),
   },
 };
 

@@ -1,6 +1,7 @@
 // Shared helpers and constants. Pure functions only — nothing here touches
 // storage or React. Every other module imports what it needs from here.
 import { parseDose, normUnit, fmtAmt, partsOf } from "./dose.js";
+import { cleanMeasures, cleanRatings } from "./measures.js";
 
 export const KEY = "health-tracker-v1";
 export const iso = (d) => { const x = new Date(d); return `${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,"0")}-${String(x.getDate()).padStart(2,"0")}`; };
@@ -8,7 +9,7 @@ export const today = () => iso(new Date());
 export const addDays = (ds, n) => { const d = new Date(ds + "T12:00:00"); d.setDate(d.getDate() + n); return iso(d); };
 export const uid = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2, 9));
 export const SCHEMA = 2;
-export const EMPTY = { schema: SCHEMA, entries: [], foods: [], interventions: [], meals: [], workouts: [], doseChanges: [] };
+export const EMPTY = { schema: SCHEMA, entries: [], foods: [], interventions: [], meals: [], workouts: [], measures: [], doseChanges: [] };
 export const now = () => new Date().toISOString();
 
 // Normalizes any older saved shape forward. Every row ends up with a stable id
@@ -27,8 +28,10 @@ export function migrate(raw) {
   d.workouts = (d.workouts || []).map((w) => ({ ...stamp(w), planKey: w.planKey || `${w.workout}|${w.details}` }));
   d.entries = (d.entries || []).map((e) => {
     const { sleep, ...rest } = e;
+    if (rest.custom !== undefined) rest.custom = cleanRatings(rest.custom);   // left out, not blank, on days saved before it existed
     return { ...stamp(rest), doses: rest.doses || {}, doseNotes: rest.doseNotes || {}, drinks: rest.drinks || [], activityStatus: rest.activityStatus || {}, routineExtras: rest.routineExtras || [], extras: (rest.extras || []).map(stamp), extraWorkouts: (rest.extraWorkouts || []).map(stamp) };
   });
+  d.measures = cleanMeasures(d.measures, now());
   d.doseChanges = d.doseChanges || [];
   d.deleted = d.deleted || [];
   d.schema = SCHEMA;
@@ -189,7 +192,7 @@ export function offPlanDoses(data, e) {
 // as "missed" for the routine only once its ratings are filled in, or once
 // something on it has been checked off. A day with nothing is left blank
 // everywhere: never shown as missed, never counted in insights.
-export const touched = (e) => !!e && (logged(e) || e.inflammation != null || e.clarity != null || e.stress != null || !!e.notes?.trim()
+export const touched = (e) => !!e && (logged(e) || e.inflammation != null || e.clarity != null || e.stress != null || Object.keys(e.custom || {}).length > 0 || !!e.notes?.trim()
   || (e.taken || []).length > 0 || (e.meals || []).length > 0 || (e.extras || []).length > 0 || (e.drinks || []).length > 0
   || (e.extraWorkouts || []).length > 0 || (e.routineExtras || []).length > 0 || Object.keys(e.activityStatus || {}).length > 0 || Object.keys(e.woStatus || {}).length > 0);
 export const adherence = (data, e, ds) => {

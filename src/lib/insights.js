@@ -6,11 +6,16 @@
 // from those numbers, never from its wording:
 //   effect  the biggest gap on any of the four measures, in rating points
 //           (energy, inflammation, clarity, stress; positive = better)
-//   n       days on the smaller side of the comparison
+//   n       rated days on the smaller side of the comparison
 //   span    calendar days the comparison covers
 // The verdict sentence on each card uses the same thresholds as the group,
 // so a card can't say "no clear difference" and sit under Macro.
+//
+// A person can also rate up to 10 things of their own. Those are compared in
+// every card too, but have to clear a higher bar before they can lead one:
+// with 14 ratings, the biggest gap would often be plain chance. See ownGap.
 
+import { CORE_MEASURES, ownMeasures, ratingOf } from "./measures.js";
 import { today, addDays, mealsOn, workoutsOn, logged, adherence, usesStatus, scheduledOn, changesOf, testWindows, testStart, offPlanDoses, isActivity } from "./utils.js";
 
 export const NOISE = 0.5;  // under this, day-to-day noise
@@ -23,6 +28,28 @@ export const GROUPS = [
   { key: "collecting", label: "Still collecting", hint: "Not enough days yet to compare honestly." },
   { key: "notes", label: "Notes", hint: "Counts and reminders, not comparisons." },
 ];
+
+// A rating only counts in a comparison if it was filled in on enough of the
+// days on that side: at least five (or every day, for smaller groups) and at
+// least half. Otherwise one or two filled-in days would speak for them all.
+const needed = (a) => Math.max(Math.min(5, a.length), Math.ceil(a.length / 2));
+
+// How far apart two averages must be, in standard errors, before a person's
+// own measure is called different. It rises with the number of measures
+// being looked at (a 5% chance of a false alarm, shared between them) and
+// for small groups. Daily ratings aren't independent, so this is a guard
+// against noise, not a proof.
+const Z = [1.96, 2.241, 2.394, 2.498, 2.576, 2.638, 2.69, 2.734, 2.773, 2.807];
+export function beyondChance(xs, ys, looks) {
+  const m = (v) => v.reduce((s, x) => s + x, 0) / v.length;
+  // Whole-number ratings can repeat exactly; never treat that as zero noise.
+  const spread = (v) => { const c = m(v); return Math.max(0.25, v.length > 1 ? v.reduce((s, x) => s + (x - c) ** 2, 0) / (v.length - 1) : 0.25); };
+  const df = xs.length + ys.length - 2;
+  if (df < 4) return false;
+  const z = Z[Math.min(Math.max(looks, 1), Z.length) - 1];
+  const bar = z * (1 + (z * z + 1) / (4 * df));
+  return Math.abs(m(xs) - m(ys)) >= bar * Math.sqrt(spread(xs) / xs.length + spread(ys) / ys.length);
+}
 
 export function classify(c) {
   if (c.kind === "info") return "notes";
@@ -41,28 +68,54 @@ export function buildInsights(data) {
   const n = E.length;
   const avg = (a) => a.length ? a.reduce((s, e) => s + e.energy, 0) / a.length : null;
   const flareRate = (a) => a.length ? a.filter((e) => e.flare).length / a.length : null;
-  const mean = (k) => (a) => { const b = a.filter((e) => e[k] != null); return b.length ? b.reduce((s, e) => s + e[k], 0) / b.length : null; };
+  const rated = (k, a) => a.map((e) => ratingOf(e, k)).filter((v) => v != null);
+  const mean = (k) => (a) => { const v = rated(k, a); return v.length && v.length >= needed(a) ? v.reduce((s, x) => s + x, 0) / v.length : null; };
+  // Their own measures, once there's anything rated to compare.
+  const own = ownMeasures(data).filter((m) => rated(m.key, E).length >= 5);
+  const ownGap = (a, b) => own.map((m) => {
+    const va = mean(m.key)(a), vb = mean(m.key)(b);
+    if (va == null || vb == null) return null;
+    const g = m.higherBetter ? va - vb : vb - va, xs = rated(m.key, a), ys = rated(m.key, b);
+    return { g, label: m.label, va, vb, n: Math.min(xs.length, ys.length), real: Math.abs(g) >= NOISE && beyondChance(xs, ys, own.length) };
+  }).filter(Boolean);
+  const ownTxt = (a, b) => {
+    const r = ownGap(a, b);
+    // Numbers for what moved; just the names of what didn't, so ten of them
+    // don't bury the one that matters.
+    const moved = r.filter((x) => Math.abs(x.g) >= NOISE).sort((x, y) => y.real - x.real || Math.abs(y.g) - Math.abs(x.g)), still = r.filter((x) => Math.abs(x.g) < NOISE);
+    return (moved.length ? ` Your own ratings: ${moved.map((x) => `${x.label} ${x.va.toFixed(1)} vs ${x.vb.toFixed(1)} (${x.real ? (x.g > 0 ? "better" : "worse") : "could be chance"})`).join("; ")}.` : "")
+      + (still.length ? ` No clear difference in ${still.map((x) => x.label).join(", ")}.` : "");
+  };
   const inf = mean("inflammation"), clar = mean("clarity"), strs = mean("stress");
   // Secondary measures appended to every comparison.
   const infTxt = (a, b) =>
     ((inf(a) != null && inf(b) != null) ? ` Inflammation ${inf(a).toFixed(1)} vs ${inf(b).toFixed(1)}.` : "") +
     ((clar(a) != null && clar(b) != null) ? ` Mental clarity ${clar(a).toFixed(1)} vs ${clar(b).toFixed(1)}.` : "") +
-    ((strs(a) != null && strs(b) != null) ? ` Stress ${strs(a).toFixed(1)} vs ${strs(b).toFixed(1)}.` : "");
+    ((strs(a) != null && strs(b) != null) ? ` Stress ${strs(a).toFixed(1)} vs ${strs(b).toFixed(1)}.` : "") + ownTxt(a, b);
   const byDate = Object.fromEntries(E.map((e) => [e.date, e]));
   const nextDays = (arr) => arr.map((e) => byDate[addDays(e.date, 1)]).filter(Boolean);
   const prevDays = (arr) => arr.map((e) => byDate[addDays(e.date, -1)]).filter(Boolean);
   // Biggest gap across the four measures, signed so positive = better for
-  // `a`, with the measure that produced it so the card can name it.
-  const MEAS = [["energy", avg, true], ["inflammation", inf, false], ["mental clarity", clar, true], ["stress", strs, false]];
+  // `a`, with the measure that produced it so the card can name it. One of
+  // their own measures can lead instead, but only if it's beyond chance. If
+  // the two point opposite ways, the result is split and never Macro.
+  const MEAS = CORE_MEASURES.map((m) => [m.label.toLowerCase(), mean(m.key), m.higherBetter, m.key]);
   const gapInfo = (a, b) => {
     let best = { g: 0, label: "", va: null, vb: null };
-    MEAS.forEach(([label, fn, higherBetter]) => {
+    MEAS.forEach(([label, fn, higherBetter, key]) => {
       const va = fn(a), vb = fn(b);
       if (va == null || vb == null) return;
       const g = higherBetter ? va - vb : vb - va;
-      if (Math.abs(g) > Math.abs(best.g)) best = { g, label, va, vb };
+      if (Math.abs(g) > Math.abs(best.g)) best = { g, label, va, vb, key, n: Math.min(rated(key, a).length, rated(key, b).length) };
     });
-    return best;
+    const real = ownGap(a, b).filter((x) => x.real).sort((x, y) => Math.abs(y.g) - Math.abs(x.g));
+    const top = real.length && Math.abs(real[0].g) > Math.abs(best.g) ? real[0] : best;
+    // A built-in rating only counts against a real change in one of their own
+    // if it leads the card, or is beyond chance itself.
+    const counts = Math.abs(best.g) >= NOISE && (top === best || beyondChance(rated(best.key, a), rated(best.key, b), MEAS.length));
+    const all = [...(counts ? [best] : []), ...real];
+    const up = all.find((x) => x.g > 0), down = all.find((x) => x.g < 0);
+    return real.length && up && down ? { ...top, split: { up, down } } : top;
   };
   const gap = (a, b) => gapInfo(a, b).g;
   // Same day and next day can disagree. Then the result is "mixed": named
@@ -72,22 +125,36 @@ export function buildInsights(data) {
     const mixed = !!nextI && Math.abs(sameI.g) >= NOISE && Math.abs(nextI.g) >= NOISE && Math.sign(sameI.g) !== Math.sign(nextI.g);
     return { ...gi, mixed, sameI, nextI };
   };
+  const pair = (x) => `${x.label} ${x.g > 0 ? "better" : "worse"} (${x.va.toFixed(1)} vs ${x.vb.toFixed(1)})`;
   const toneOf = (g) => g >= NOISE ? "up" : g <= -NOISE ? "down" : "flat";
   // The verdict sentence, from the same thresholds as the grouping, naming
   // the measure that moved.
   const say = (gi, up, down, flat) => {
     const g = typeof gi === "number" ? gi : gi.g;
     if (gi && gi.mixed) return `Mixed: ${gi.sameI.label} ${gi.sameI.g > 0 ? "better" : "worse"} the same day, ${gi.nextI.label} ${gi.nextI.g > 0 ? "better" : "worse"} the next day. Too tangled to call either way yet.`;
+    if (gi && gi.split) return `Mixed: ${pair(gi.split.up)}, but ${pair(gi.split.down)}. Which matters more is your call.`;
     if (Math.abs(g) < NOISE) return flat;
     const which = typeof gi === "object" && gi.label ? `Biggest gap is ${gi.label}: ${gi.va.toFixed(1)} vs ${gi.vb.toFixed(1)}. ` : "";
     return (Math.abs(g) < CLEAR ? "A small difference, worth watching rather than acting on. " : "") + which + (g > 0 ? up : down);
   };
   const spanOf = (arr) => arr.length ? Math.round((new Date(arr[arr.length - 1].date) - new Date(arr[0].date)) / 864e5) + 1 : 0;
   const inRange = (s, e) => E.filter((x) => x.date >= s && x.date <= e);
-  const card = (c) => out.push(c);
+  // `gi` is the gap the card was judged on. Its own day count wins, so a
+  // measure rated on only some of the days isn't credited with all of them.
+  const card = ({ gi, ...c }) => out.push(gi ? { ...c, n: gi.n != null ? Math.min(c.n, gi.n) : c.n, mixed: !!(c.mixed || gi.split), tone: gi.split ? "flat" : c.tone } : c);
 
   if (n === 0) { card({ kind: "waiting", tone: "flat", title: "Nothing to read yet", body: "Insights appear once there's data. The first two weeks are baseline — the goal is to see what a normal week looks like before changing anything." }); return out; }
   if (n < 7) card({ kind: "waiting", tone: "flat", title: `${n} day${n > 1 ? "s" : ""} logged`, body: "Too early to draw anything. A week of entries gives a rough baseline; two weeks is when patterns start to be worth looking at." });
+
+  // ---- What they've chosen to rate -------------------------------------------
+  // How much there is to go on. The comparisons themselves are in every card.
+  ownMeasures(data).forEach((m) => {
+    const v = rated(m.key, E), orphan = data.entries.filter((e) => !logged(e) && ratingOf(e, m.key) != null).length;
+    const extra = orphan ? ` ${orphan} more rated day${orphan === 1 ? " has" : "s have"} no energy rating, so ${orphan === 1 ? "it isn't" : "they aren't"} compared yet.` : "";
+    const head = `Rated on ${v.length} of ${n} logged days${v.length ? `, averaging ${(v.reduce((s, x) => s + x, 0) / v.length).toFixed(1)}` : ""} (${m.higherBetter ? "higher" : "lower"} is better).`;
+    card(v.length < 5 ? { kind: "waiting", tone: "flat", title: `Tracking: ${m.label}`, body: `${head} Comparisons need at least five rated days on each side.${extra}` }
+      : { kind: "info", tone: "flat", title: `Tracking: ${m.label}`, body: `${head} It's compared alongside your other ratings wherever there are enough rated days on both sides.${extra}` });
+  });
 
   // ---- Long-run and recent trends -------------------------------------------
   {
@@ -95,14 +162,14 @@ export function buildInsights(data) {
     const last30 = inRange(addDays(t, -29), t), prev30 = inRange(addDays(t, -59), addDays(t, -30));
     if (last30.length >= 14 && prev30.length >= 14) {
       const gi = gapInfo(last30, prev30), g = gi.g;
-      card({ kind: "compare", effect: g, n: Math.min(last30.length, prev30.length), span: 60, tone: toneOf(g), title: "Last 30 days vs the 30 before",
+      card({ kind: "compare", gi, effect: g, n: Math.min(last30.length, prev30.length), span: 60, tone: toneOf(g), title: "Last 30 days vs the 30 before",
         body: `Energy ${avg(last30).toFixed(1)} vs ${avg(prev30).toFixed(1)}.${infTxt(last30, prev30)} Flare days ${Math.round(flareRate(last30) * 100)}% vs ${Math.round(flareRate(prev30) * 100)}%. ${say(gi, "The month-scale direction is better. That's the trend that matters most — single weeks bounce around.", "The month-scale direction is worse. Look at what changed around the turn — a new test, a season, a stressor.", "Holding steady across two months. A stable baseline is what makes a test readable.")}` });
     }
   }
   if (n >= 14) {
     const last = E.slice(-7), prev = E.slice(-14, -7);
     const gi = gapInfo(last, prev), g = gi.g;
-    card({ kind: "compare", effect: g, n: 7, span: spanOf(E.slice(-14)), tone: toneOf(g), title: "This week vs last week",
+    card({ kind: "compare", gi, effect: g, n: 7, span: spanOf(E.slice(-14)), tone: toneOf(g), title: "This week vs last week",
       body: `Average energy ${avg(last).toFixed(1)} vs ${avg(prev).toFixed(1)}. Flare days: ${last.filter((e) => e.flare).length} vs ${prev.filter((e) => e.flare).length}.${infTxt(last, prev)} ${say(gi, "Better. Check the notes from this week for what might explain it.", "Lower. Look at what was different — the notes column is where the answer usually is.", "About the same — a stable baseline, which is what you want before testing something.")}` });
   }
 
@@ -153,7 +220,7 @@ export function buildInsights(data) {
           const gi = gapInfo(ha, la), g = gi.g;
           body += ` The day after: energy ${avg(ha).toFixed(1)} vs ${avg(la).toFixed(1)}, flares ${Math.round(fh * 100)}% vs ${Math.round(fl * 100)}%. `;
           body += (fh - fl > 0.2) ? "Stress is showing up as next-day flares — a lever worth knowing about, even if it isn't an easy one." : say(gi, "High-stress days don't seem to cost you the next day.", "High-stress days cost you the next day too.", "No clear next-day cost so far.");
-          card({ kind: "compare", effect: fh - fl > 0.2 ? -Math.max(Math.abs(g), CLEAR) : g, n: Math.min(ha.length, la.length), tone: fh - fl > 0.2 ? "down" : toneOf(g), title: "Stress", body });
+          card({ kind: "compare", gi, effect: fh - fl > 0.2 ? -Math.max(Math.abs(g), CLEAR) : g, n: Math.min(ha.length, la.length), tone: fh - fl > 0.2 ? "down" : toneOf(g), title: "Stress", body });
         } else card({ kind: "waiting", tone: "flat", title: "Stress", body: body + " Not enough next days logged to compare yet." });
       } else card({ kind: "waiting", tone: "flat", title: "Stress", body: body + " Not enough of both kinds of day to compare yet." });
     }
@@ -169,7 +236,7 @@ export function buildInsights(data) {
     if (before.length < 5) return card({ kind: "waiting", tone: "flat", title: i.name, body: `${inside.length} days logged during, but fewer than 5 days logged before it started — no baseline to compare against. The comparison would be meaningless.` });
     const gi = gapInfo(inside, before), g = gi.g;
     const fd = flareRate(inside) - flareRate(before);
-    card({ kind: "compare", effect: g, n: Math.min(inside.length, before.length), span: spanOf(inside), tone: toneOf(g), title: `${i.name} (${inside.length} days)`,
+    card({ kind: "compare", gi, effect: g, n: Math.min(inside.length, before.length), span: spanOf(inside), tone: toneOf(g), title: `${i.name} (${inside.length} days)`,
       body: `Energy averaged ${avg(inside).toFixed(1)} during vs ${avg(before).toFixed(1)} in the two weeks before.${infTxt(inside, before)} Flare days: ${Math.round(flareRate(inside) * 100)}% vs ${Math.round(flareRate(before) * 100)}%${Math.abs(fd) > 0.15 ? (fd < 0 ? " — fewer, which matters more than any single average." : " — more, which matters more than any single average.") : "."} ${say(gi, "A real-looking difference — worth keeping, but one window isn't proof.", "Worse than before. If nothing else changed, that's a signal to stop and see if it recovers.", "No clear difference. That's a valid result — this one probably isn't doing much either way.")}` });
   });
 
@@ -181,7 +248,7 @@ export function buildInsights(data) {
     if (before.length < 5) return card({ kind: "waiting", tone: "flat", title, body: `Fewer than 5 days logged in the two weeks before this test started — no baseline to compare against.` });
     const gi = gapInfo(inside, before), g = gi.g;
     const nxt = nextDays(inside.slice(-1));
-    card({ kind: "compare", effect: g, n: Math.min(inside.length, before.length), tone: toneOf(g), title,
+    card({ kind: "compare", gi, effect: g, n: Math.min(inside.length, before.length), tone: toneOf(g), title,
       body: `${inside.length} days during vs the two weeks before: energy ${avg(inside).toFixed(1)} vs ${avg(before).toFixed(1)}.${infTxt(inside, before)} Flare days ${Math.round(flareRate(inside) * 100)}% vs ${Math.round(flareRate(before) * 100)}%.${w.result !== "ongoing" ? ` You marked it ${w.result}.` : ""} ${say(gi, "No sign it's costing you.", "Looks like it may not suit you.", "No clear difference while testing it.")}` });
   });
 
@@ -207,7 +274,7 @@ export function buildInsights(data) {
       const note = (why.length ? ` Reason given: ${why.join("; ")}.` : "") + (items.length > 1 ? ` These happened on the same day (${what}), so their effects can't be separated.` : "") + (others.length ? ` Also within two weeks either side: ${others.join(", ")} — so this can't be read on its own.` : "");
       if (after.length < 5) return card({ kind: "waiting", tone: "flat", title, body: `${after.length} day${after.length === 1 ? "" : "s"} logged since. Five is the minimum before comparing against the two weeks before.${note}` });
       const gi = gapInfo(after, before), g = gi.g;
-      card({ kind: "compare", mixed: tangled, effect: g, n: Math.min(before.length, after.length), span: 28, tone: tangled ? "flat" : toneOf(g), title,
+      card({ kind: "compare", gi, mixed: tangled, effect: g, n: Math.min(before.length, after.length), span: 28, tone: tangled ? "flat" : toneOf(g), title,
         body: `Two weeks after vs the two weeks before: energy ${avg(after).toFixed(1)} vs ${avg(before).toFixed(1)}.${infTxt(after, before)} Flare days ${Math.round(flareRate(after) * 100)}% vs ${Math.round(flareRate(before) * 100)}%.${note} ${say(gi, "Things improved after it.", "Things got worse after it.", "No clear difference either side of it.")}` });
     });
   }
@@ -231,7 +298,7 @@ export function buildInsights(data) {
     const hard = after("hard"), mod = after("moderate"), rest = [...after("rest"), ...after("light")];
     if (hard.length >= 3 && rest.length >= 3) {
       const gi = gapInfo(hard, rest), g = gi.g;
-      card({ kind: "compare", effect: g, n: Math.min(hard.length, rest.length), tone: toneOf(g), title: "Day after hard activity",
+      card({ kind: "compare", gi, effect: g, n: Math.min(hard.length, rest.length), tone: toneOf(g), title: "Day after hard activity",
         body: `Energy averages ${avg(hard).toFixed(1)} the day after a hard day, vs ${avg(rest).toFixed(1)} after rest or light days${mod.length >= 3 ? `, ${avg(mod).toFixed(1)} after moderate` : ""}.${infTxt(hard, rest)} ${say(gi, "Hard days seem to help rather than cost you. Worth trusting, carefully.", "That's a post-exertion pattern. The useful question isn't whether to stop — it's where the ceiling is. Moderate days are the place to look.", "No clear next-day cost from hard activity.")}` });
     }
   }
@@ -246,7 +313,7 @@ export function buildInsights(data) {
     const head = `${pct}% of doses taken over the last ${last14.length} logged days.`;
     if (full.length >= 4 && missed.length >= 4) {
       const gi = gapInfo(full, missed), g = gi.g;
-      card({ kind: "compare", effect: g, n: Math.min(full.length, missed.length), tone: toneOf(g), title: "Regimen",
+      card({ kind: "compare", gi, effect: g, n: Math.min(full.length, missed.length), tone: toneOf(g), title: "Regimen",
         body: `${head} Full-regimen days average ${avg(full).toFixed(1)} energy vs ${avg(missed).toFixed(1)} on days something was missed.${infTxt(full, missed)} ${say(gi, "The regimen is doing something — or the days you miss it are already bad days. Notes will tell you which.", "Days you miss things are actually better. Worth asking whether something in the stack is costing you.", "No visible difference between full and partial days.")}` });
     } else card({ kind: "info", tone: "flat", title: "Regimen", body: `${head}${missed.length < 4 ? " Not enough missed days to compare — which is fine, that's consistency." : ""}` });
 
@@ -256,7 +323,7 @@ export function buildInsights(data) {
       if (took.length < 4 || skip.length < 3) return;
       const ta = nextDays(took), sa = nextDays(skip);
       const gi = pickGap(gapInfo(took, skip), ta.length >= 3 && sa.length >= 3 ? gapInfo(ta, sa) : null), g = gi.g, next = gi.nextI;
-      card({ kind: "compare", mixed: gi.mixed, effect: g, n: Math.min(took.length, skip.length), tone: toneOf(g), title: `${i.name} — taken vs missed`,
+      card({ kind: "compare", gi, mixed: gi.mixed, effect: g, n: Math.min(took.length, skip.length), tone: toneOf(g), title: `${i.name} — taken vs missed`,
         body: `Missed ${skip.length} of ${days.length} days. Energy ${avg(took).toFixed(1)} on days taken vs ${avg(skip).toFixed(1)} on days missed${next != null ? `; the following day ${avg(ta).toFixed(1)} vs ${avg(sa).toFixed(1)}` : ""}.${infTxt(took, skip)} ${say(gi, "Missing it seems to cost you.", "You do better without it. That's worth a deliberate test — switch it off for two weeks and watch.", "Missing it doesn't seem to move anything.")}` });
     });
   }
@@ -274,7 +341,7 @@ export function buildInsights(data) {
       if (more.length < 4 || usual.length < 4) return;
       const ma = nextDays(more), ua = nextDays(usual);
       const gi = pickGap(gapInfo(more, usual), ma.length >= 3 && ua.length >= 3 ? gapInfo(ma, ua) : null), g = gi.g, next = gi.nextI;
-      card({ kind: "compare", mixed: gi.mixed, effect: g, n: Math.min(more.length, usual.length), tone: toneOf(g), title: `${i.name} — more than usual vs usual dose`,
+      card({ kind: "compare", gi, mixed: gi.mixed, effect: g, n: Math.min(more.length, usual.length), tone: toneOf(g), title: `${i.name} — more than usual vs usual dose`,
         body: `More than usual on ${more.length} days, the usual dose on ${usual.length}. Energy ${avg(more).toFixed(1)} vs ${avg(usual).toFixed(1)}${next != null ? `; the following day ${avg(ma).toFixed(1)} vs ${avg(ua).toFixed(1)}` : ""}.${infTxt(more, usual)} ${say(gi, "Days with more went better.", "Days with more went worse — or you take more on days that are already bad. The why notes on those days can tell you which.", "Taking more doesn't seem to move anything.")}` });
     });
   }
@@ -294,7 +361,7 @@ export function buildInsights(data) {
       const da = nextDays(did), sa = nextDays(skip);
       if (da.length >= 3 && sa.length >= 3) {
         const gi = gapInfo(da, sa), g = gi.g;
-        return card({ kind: "compare", effect: g, n: Math.min(da.length, sa.length), tone: toneOf(g), title: `${i.name} — done vs skipped`,
+        return card({ kind: "compare", gi, effect: g, n: Math.min(da.length, sa.length), tone: toneOf(g), title: `${i.name} — done vs skipped`,
           body: `${head} Same day: energy ${avg(did).toFixed(1)} vs ${avg(skip).toFixed(1)} — but you likely skip on low days, so the same-day number mostly shows how you felt going in. The day after is the fairer test: energy ${avg(da).toFixed(1)} vs ${avg(sa).toFixed(1)}.${infTxt(da, sa)} ${say(gi, "Doing it seems to help the next day.", "It seems to cost you the next day. Worth trying a smaller version.", "No clear next-day difference.")}` });
       }
     }
@@ -309,7 +376,7 @@ export function buildInsights(data) {
     const wa = nextDays(withX), oa = nextDays(without);
     const gi = pickGap(gapInfo(withX, without), wa.length >= 3 && oa.length >= 3 ? gapInfo(wa, oa) : null), g = gi.g, next = gi.nextI;
     const flag = data.foods.some((fd) => fd.status === "not tolerated" && k.includes(fd.name.toLowerCase()));
-    card({ kind: "compare", mixed: gi.mixed, effect: g, n: Math.min(withX.length, without.length), tone: flag ? "down" : gi.mixed ? "flat" : toneOf(g), title: `${label}: ${k}`,
+    card({ kind: "compare", gi, mixed: gi.mixed, effect: g, n: Math.min(withX.length, without.length), tone: flag ? "down" : gi.mixed ? "flat" : toneOf(g), title: `${label}: ${k}`,
       body: `${withX.length} days with it. Energy ${avg(withX).toFixed(1)} vs ${avg(without).toFixed(1)} without${next != null ? `; the next day ${avg(wa).toFixed(1)} vs ${avg(oa).toFixed(1)}` : ""}.${infTxt(withX, without)}${flag ? " Includes something marked not tolerated in your Index." : ""} ${say(gi, "Looks better with it.", "Looks worse with it.", "No clear difference.")}${note ? " " + note : ""}` });
   });
   const collect = (pick) => { const by = {}; E.forEach((e) => (pick(e) || []).forEach((x) => { const k = x.trim().toLowerCase(); if (k) (by[k] ||= new Set()).add(e.date); })); return by; };
@@ -326,7 +393,7 @@ export function buildInsights(data) {
     const head = `${pct}% of planned meals eaten across ${withMeals.length} logged days.`;
     if (onPlan.length >= 4 && offPlan.length >= 4) {
       const gi = gapInfo(onPlan, offPlan), g = gi.g;
-      card({ kind: "compare", effect: g, n: Math.min(onPlan.length, offPlan.length), tone: toneOf(g), title: "Meal plan",
+      card({ kind: "compare", gi, effect: g, n: Math.min(onPlan.length, offPlan.length), tone: toneOf(g), title: "Meal plan",
         body: `${head} On-plan days average ${avg(onPlan).toFixed(1)} energy vs ${avg(offPlan).toFixed(1)} when meals were skipped or swapped.${infTxt(onPlan, offPlan)} ${say(gi, "The plan is earning its keep.", "Off-plan days are better. Either the plan has something in it that doesn't suit you, or you go off-plan on easy days. Check the notes.", "No clear difference — the plan may be fine but not the lever.")}` });
     } else card({ kind: "info", tone: "flat", title: "Meal plan", body: `${head}${offPlan.length < 4 ? " Nearly always on plan — no comparison possible yet." : ""}` });
   }
@@ -337,7 +404,7 @@ export function buildInsights(data) {
     const xa = nextDays(withExtras), ca = nextDays(E.filter((e) => !(e.extras || []).length));
     if (xa.length >= 4 && ca.length >= 4) {
       const gi = gapInfo(xa, ca), g = gi.g;
-      card({ kind: "compare", effect: g, n: Math.min(xa.length, ca.length), tone: toneOf(g), title: "Day after unplanned food",
+      card({ kind: "compare", gi, effect: g, n: Math.min(xa.length, ca.length), tone: toneOf(g), title: "Day after unplanned food",
         body: `Energy averages ${avg(xa).toFixed(1)} the day after you logged something off-plan, vs ${avg(ca).toFixed(1)} after clean days.${infTxt(xa, ca)} ${say(gi, "Extras aren't hurting — if anything the opposite.", "Something in the extras costs you the next day. Read those entries side by side — the repeated ingredient is the suspect.", "No next-day pattern from unplanned food so far.")}` });
     }
   }
@@ -352,7 +419,7 @@ export function buildInsights(data) {
     const fa = nextDays(full), sa = nextDays(skipped.map((x) => x.e));
     if (fa.length >= 4 && sa.length >= 4) {
       const gi = gapInfo(fa, sa), g = gi.g;
-      card({ kind: "compare", effect: g, n: Math.min(fa.length, sa.length), tone: toneOf(g), title: "Day after completing the plan",
+      card({ kind: "compare", gi, effect: g, n: Math.min(fa.length, sa.length), tone: toneOf(g), title: "Day after completing the plan",
         body: `Energy ${avg(fa).toFixed(1)} the day after a full workout day, vs ${avg(sa).toFixed(1)} after a day you scaled back.${infTxt(fa, sa)} ${say(gi, "Full days aren't costing you the next day. Room to hold steady or add slowly.", "The plan is above your ceiling right now. That doesn't mean stop — the next version should be smaller, built up from what you can repeat.", "No clear next-day difference. Steady ground.")}` });
     }
   }

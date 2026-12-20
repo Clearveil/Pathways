@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { LineChart, Line, XAxis, YAxis, ResponsiveContainer, CartesianGrid } from "recharts";
-import { today, addDays, uid } from "../lib/utils.js";
-import { buildReport, reportCSV, fmtDay, REPORT_MEASURES } from "../lib/report.js";
+import { today, addDays, uid, localDate } from "../lib/utils.js";
+import { buildReport, reportCSV, fmtDay } from "../lib/report.js";
+import { ownLine } from "../lib/measures.js";
 import { store } from "../lib/store.js";
 
 // Reports: pick a date range, create a report, print it or save it as a PDF,
@@ -73,7 +74,7 @@ export default function Reports({ data, email, onBack }) {
             {list.map((r) => (
               <li key={r.id} onClick={() => setOpen(r)} role="button">
                 <span style={{ flex: 1 }}>{r.title || "Health report"}<span className="muted"> · {fmtDay(r.from, { month: "short", day: "numeric" })} – {fmtDay(r.to)}</span></span>
-                <span className="muted" style={{ fontSize: 12 }}>made {fmtDay(r.createdAt.slice(0, 10), { month: "short", day: "numeric" })}</span>
+                <span className="muted" style={{ fontSize: 12 }}>made {fmtDay(localDate(r.createdAt), { month: "short", day: "numeric" })}</span>
               </li>
             ))}
           </ul>
@@ -90,13 +91,33 @@ export default function Reports({ data, email, onBack }) {
 function ReportView({ r, onBack }) {
   const c = r.content;
   const weekly = c.daily.length > 120;
-  const rows = weekly ? weeklyRows(c.daily) : c.daily;
+  const rows = weekly ? weeklyRows(c.daily, c.measures) : c.daily;
   const downloadCSV = () => {
     const blob = new Blob([reportCSV(c)], { type: "text/csv" });
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `pathways-report-${c.from}-to-${c.to}.csv`; a.click();
   };
   const macro = c.findings.filter((f) => f.group === "macro"), micro = c.findings.filter((f) => f.group === "micro"), none = c.findings.filter((f) => f.group === "none");
   const LINES = { energy: { w: 2.25 }, inflammation: { w: 1.75, d: "5 3" }, clarity: { w: 1.75, d: "1 3" }, stress: { w: 1.75, d: "9 3 2 3" } };
+  const core = c.measures.filter((m) => !m.own), own = c.measures.filter((m) => m.own);
+  const styleOf = (m) => {
+    if (m.own) { const l = ownLine(own.indexOf(m)); return { stroke: l.tone === "ink" ? "#161616" : "#777", strokeOpacity: l.opacity, strokeWidth: l.width, strokeDasharray: l.dash }; }
+    return { stroke: m.key === "energy" || m.key === "clarity" ? "#161616" : "#777", strokeOpacity: m.key === "clarity" ? 0.6 : 1, strokeWidth: LINES[m.key].w, strokeDasharray: LINES[m.key].d };
+  };
+  const chart = (ms) => <>
+    <div className="r-chart">
+      <ResponsiveContainer>
+        <LineChart data={rows} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
+          <CartesianGrid stroke="#E6E6E6" vertical={false} />
+          <XAxis dataKey="date" tickFormatter={(d) => fmtDay(d, { month: "short", day: "numeric" })} stroke="#888" tickLine={false} axisLine={false} minTickGap={28} fontSize={10} />
+          <YAxis domain={[0, 10]} ticks={[0, 2, 4, 6, 8, 10]} stroke="#888" tickLine={false} axisLine={false} width={22} fontSize={10} />
+          {ms.map((m) => <Line key={m.key} type="monotone" dataKey={m.key} {...styleOf(m)} dot={m.own && rows.length <= 62 ? { r: 1.5, strokeDasharray: "" } : false} connectNulls={weekly} isAnimationActive={false} />)}
+        </LineChart>
+      </ResponsiveContainer>
+    </div>
+    <div className="r-legend">
+      {ms.map((m) => <span key={m.key}><svg width="20" height="6" aria-hidden="true"><line x1="1" y1="3" x2="19" y2="3" {...styleOf(m)} /></svg>{m.label}</span>)}
+    </div>
+  </>;
 
   return (
     <>
@@ -118,7 +139,7 @@ function ReportView({ r, onBack }) {
             <h1>{c.title || "Health report"}</h1>
             <p>{fmtDay(c.from)} – {fmtDay(c.to)} · {c.daysLogged} of {c.daysInRange} days logged</p>
           </div>
-          <p className="r-meta">Created {fmtDay(c.generatedAt.slice(0, 10))}{c.email ? <><br />{c.email}</> : null}</p>
+          <p className="r-meta">Created {fmtDay(localDate(c.generatedAt))}{c.email ? <><br />{c.email}</> : null}</p>
         </header>
 
         <section className="r-section">
@@ -133,7 +154,8 @@ function ReportView({ r, onBack }) {
                   <span className="r-tile-label">{m.label}</span>
                   <span className="r-tile-avg">{m.avg}</span>
                   <span className="r-tile-sub">{d == null ? "no earlier data" : d === 0 ? "same as before" : `${d > 0 ? "▲" : "▼"} ${Math.abs(d)} vs before · ${better ? "better" : "worse"}`}</span>
-                  <span className="r-tile-sub">range {m.min}–{m.max}</span>
+                  <span className="r-tile-sub">range {m.min}–{m.max}{m.own ? ` · ${m.n} day${m.n === 1 ? "" : "s"} rated` : ""}</span>
+                  {m.own && <span className="r-tile-sub">{m.higherBetter ? "higher" : "lower"} is better</span>}
                 </div>
               );
             })}
@@ -143,19 +165,12 @@ function ReportView({ r, onBack }) {
 
         {rows.length > 1 && <section className="r-section">
           <h2>Over time{weekly ? " (weekly averages)" : ""}</h2>
-          <div className="r-chart">
-            <ResponsiveContainer>
-              <LineChart data={rows} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
-                <CartesianGrid stroke="#E6E6E6" vertical={false} />
-                <XAxis dataKey="date" tickFormatter={(d) => fmtDay(d, { month: "short", day: "numeric" })} stroke="#888" tickLine={false} axisLine={false} minTickGap={28} fontSize={10} />
-                <YAxis domain={[0, 10]} ticks={[0, 2, 4, 6, 8, 10]} stroke="#888" tickLine={false} axisLine={false} width={22} fontSize={10} />
-                {c.measures.map((m) => <Line key={m.key} type="monotone" dataKey={m.key} stroke={m.key === "energy" || m.key === "clarity" ? "#161616" : "#777"} strokeOpacity={m.key === "clarity" ? 0.6 : 1} strokeWidth={LINES[m.key].w} strokeDasharray={LINES[m.key].d} dot={false} connectNulls={weekly} isAnimationActive={false} />)}
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-          <div className="r-legend">
-            {c.measures.map((m) => <span key={m.key}><svg width="20" height="6" aria-hidden="true"><line x1="1" y1="3" x2="19" y2="3" stroke={m.key === "energy" || m.key === "clarity" ? "#161616" : "#777"} strokeOpacity={m.key === "clarity" ? 0.6 : 1} strokeWidth={LINES[m.key].w} strokeDasharray={LINES[m.key].d} /></svg>{m.label}</span>)}
-          </div>
+          {chart(core)}
+        </section>}
+
+        {own.length > 0 && rows.length > 1 && <section className="r-section">
+          <h2>Your own ratings over time{weekly ? " (weekly averages)" : ""}</h2>
+          {chart(own)}
         </section>}
 
         <section className="r-section">
@@ -234,14 +249,22 @@ function ReportView({ r, onBack }) {
         <section className="r-section r-appendix">
           <h2>Daily log</h2>
           <table className="r-table r-daily">
-            <thead><tr><th>Date</th>{REPORT_MEASURES.filter((m) => c.measures.some((x) => x.key === m.key)).map((m) => <th key={m.key}>{m.label === "Mental clarity" ? "Clarity" : m.label === "Inflammation" ? "Inflam." : m.label}</th>)}<th>Flare</th><th>Notes</th></tr></thead>
+            <thead><tr><th>Date</th>{core.map((m) => <th key={m.key}>{m.label === "Mental clarity" ? "Clarity" : m.label === "Inflammation" ? "Inflam." : m.label}</th>)}<th>Flare</th><th>Notes</th></tr></thead>
             <tbody>{c.daily.filter((d) => d.energy != null).map((d) => <tr key={d.date}>
               <td>{fmtDay(d.date, { month: "short", day: "numeric" })}</td>
-              {REPORT_MEASURES.filter((m) => c.measures.some((x) => x.key === m.key)).map((m) => <td key={m.key}>{d[m.key] ?? "—"}</td>)}
+              {core.map((m) => <td key={m.key}>{d[m.key] ?? "—"}</td>)}
               <td>{d.flare ? `${d.flare}/5` : ""}</td><td>{d.notes}</td>
             </tr>)}</tbody>
           </table>
         </section>
+
+        {own.length > 0 && <section className="r-section">
+          <h2>Daily log: your own ratings</h2>
+          <div className="r-wide"><table className="r-table">
+            <thead><tr><th>Date</th>{own.map((m) => <th key={m.key}>{m.label}</th>)}</tr></thead>
+            <tbody>{c.daily.filter((d) => own.some((m) => d[m.key] != null)).map((d) => <tr key={d.date}><td>{fmtDay(d.date, { month: "short", day: "numeric" })}</td>{own.map((m) => <td key={m.key}>{d[m.key] ?? "—"}</td>)}</tr>)}</tbody>
+          </table></div>
+        </section>}
 
         <footer className="r-foot">Self-reported in Pathways. Patterns over small numbers of days are observations, not diagnoses. Full daily detail is in the spreadsheet download.</footer>
       </article>
@@ -249,9 +272,9 @@ function ReportView({ r, onBack }) {
   );
 }
 
-function weeklyRows(daily) {
+function weeklyRows(daily, measures) {
   const weeks = {};
   daily.forEach((d) => { const dt = new Date(d.date + "T12:00:00"); const mon = addDays(d.date, -((dt.getDay() + 6) % 7)); (weeks[mon] ||= []).push(d); });
   const mean = (xs) => { const v = xs.filter((x) => x != null); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; };
-  return Object.keys(weeks).sort().map((w) => ({ date: w, ...Object.fromEntries(REPORT_MEASURES.map((m) => [m.key, mean(weeks[w].map((d) => d[m.key]))])) }));
+  return Object.keys(weeks).sort().map((w) => ({ date: w, ...Object.fromEntries(measures.map((m) => [m.key, mean(weeks[w].map((d) => d[m.key]))])) }));
 }

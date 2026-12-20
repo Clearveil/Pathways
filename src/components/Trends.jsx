@@ -2,16 +2,18 @@ import { useMemo, useState } from "react";
 import { LineChart, Line, XAxis, YAxis, Tooltip, ReferenceArea, ReferenceLine, ResponsiveContainer, CartesianGrid } from "recharts";
 import { today, addDays, logged, changesOf } from "../lib/utils.js";
 import { buildInsights, GROUPS } from "../lib/insights.js";
+import { ownMeasures, ownLine, ratingOf } from "../lib/measures.js";
 
-// Trends: all four measures on one chart by default, each toggled by its
-// tile (the tiles are the legend, and show the range average and change).
+// Trends: the four built-in measures on one chart by default, plus any the
+// person added (off until tapped, so the chart stays readable). Each is
+// toggled by its tile (the tiles are the legend, and show the range average and change).
 // "Separate" stacks one small chart per measure for reading one at a time.
 // The range row above scopes every chart and every average below it.
 // Insights further down always use all history — a 3-day window is too
 // small to compare anything honestly.
 
 const RANGES = [["3D", 3], ["1W", 7], ["1M", 30], ["3M", 91], ["6M", 182], ["1Y", 365], ["2Y", 730], ["All", "all"], ["Custom", "custom"]];
-const MEASURES = [
+const CORE = [
   { key: "energy", label: "Energy", higherBetter: true, tone: "ink", width: 2.25, dash: undefined, opacity: 1 },
   { key: "inflammation", label: "Inflammation", higherBetter: false, tone: "mute", width: 1.75, dash: "5 3", opacity: 1 },
   { key: "clarity", label: "Mental clarity", short: "Clarity", higherBetter: true, tone: "ink", width: 1.75, dash: "1 3", opacity: 0.6 },
@@ -32,8 +34,11 @@ export default function Trends({ data, dark }) {
   const [open, setOpen] = useState({ macro: true, micro: true });
   const [view, setViewState] = useState(() => readPref("view", "combined"));
   const setView = (v) => { setViewState(v); writePref("view", v); };
-  const [hidden, setHidden] = useState({});
-  const toggle = (k) => setHidden((h) => ({ ...h, [k]: !h[k] }));
+  const MEASURES = useMemo(() => [...CORE, ...ownMeasures(data).map((m, i) => ({ ...m, ...ownLine(i) }))], [data.measures]);
+  // Only choices someone made are remembered; the rest follow the default.
+  const [picked, setPicked] = useState(() => { try { return JSON.parse(readPref("hidden", "{}")) || {}; } catch (e) { return {}; } });
+  const isHidden = (m) => picked[m.key] ?? !!m.own;
+  const toggle = (m) => setPicked((h) => { const n = { ...h, [m.key]: !isHidden(m) }; writePref("hidden", JSON.stringify(n)); return n; });
 
   // ---- the window being shown, and the same-length window before it
   const days = RANGES.find(([k]) => k === range)?.[1];
@@ -52,16 +57,16 @@ export default function Trends({ data, dark }) {
       const out = [];
       for (let d = from; d <= to; d = addDays(d, 1)) {
         const e = byDate[d];
-        out.push({ date: d, energy: e?.energy ?? null, inflammation: e?.inflammation ?? null, clarity: e?.clarity ?? null, stress: e?.stress ?? null, flare: e?.flare ? e.severity : null });
+        out.push({ date: d, ...Object.fromEntries(MEASURES.map((m) => [m.key, ratingOf(e, m.key)])), flare: e?.flare ? e.severity : null });
       }
       return out;
     }
     const weeks = {};
     inWin.forEach((e) => { (weeks[mondayOf(e.date)] ||= []).push(e); });
-    return Object.keys(weeks).sort().map((w) => ({ date: w, ...Object.fromEntries(MEASURES.map((m) => [m.key, mean(weeks[w].map((e) => e[m.key]))])), flareDays: weeks[w].filter((e) => e.flare).length }));
-  }, [data, from, to, weekly]);
+    return Object.keys(weeks).sort().map((w) => ({ date: w, ...Object.fromEntries(MEASURES.map((m) => [m.key, mean(weeks[w].map((e) => ratingOf(e, m.key)))])), flareDays: weeks[w].filter((e) => e.flare).length }));
+  }, [data, MEASURES, from, to, weekly]);
 
-  const present = MEASURES.filter((m) => entries.some((e) => e[m.key] != null));
+  const present = MEASURES.filter((m) => entries.some((e) => ratingOf(e, m.key) != null));
   // Starts and stops inside the range, drawn as thin dotted lines. On
   // weekly views they snap to the week they fall in.
   const marks = changesOf(data).filter((ch) => ch.date >= from && ch.date <= to)
@@ -95,8 +100,8 @@ export default function Trends({ data, dark }) {
       {inWin.length === 0 ? <div className="card"><p className="empty">No days logged in this range.{entries.length ? " Try a longer one." : " Two or more logged days and the charts show up here."}</p></div> : (
         <div className="card trends-card">
           {(() => {
-            const shown = present.filter((m) => !hidden[m.key]);
-            if (!shown.length) return <p className="empty">Every measure is hidden — tap one above to show it.</p>;
+            const shown = present.filter((m) => !isHidden(m));
+            if (!shown.length) return <p className="empty">Every measure is hidden. Tap one below to show it.</p>;
             const flareDot = (pp) => {
               const fl = weekly ? pp.payload.flareDays : pp.payload.flare;
               if (pp.value == null) return <g key={pp.payload.date} />;
@@ -150,12 +155,12 @@ export default function Trends({ data, dark }) {
           })()}
           <div className="tiles" role="group" aria-label="Measures shown">
             {present.map((m) => {
-              const a = mean(inWin.map((e) => e[m.key])), p = mean(inPrev.map((e) => e[m.key]));
+              const a = mean(inWin.map((e) => ratingOf(e, m.key))), p = mean(inPrev.map((e) => ratingOf(e, m.key)));
               const d = a != null && p != null ? a - p : null;
               const better = d != null && Math.abs(d) >= 0.05 ? (m.higherBetter ? d > 0 : d < 0) : null;
-              const off = !!hidden[m.key];
+              const off = isHidden(m);
               return (
-                <button key={m.key} type="button" className={"tile" + (off ? " off" : "")} aria-pressed={!off} onClick={() => toggle(m.key)}
+                <button key={m.key} type="button" className={"tile" + (off ? " off" : "")} aria-pressed={!off} onClick={() => toggle(m)}
                   title={`${off ? "Show" : "Hide"} ${m.label}${d != null && Math.abs(d) >= 0.05 ? ` — ${better ? "better" : "worse"} than the ${priorLabel}` : ""}`}>
                   <span className="tile-check" aria-hidden="true">{off ? "" : "✓"}</span>
                   <svg width="18" height="6" aria-hidden="true"><line x1="1" y1="3" x2="17" y2="3" stroke="currentColor" strokeOpacity={off ? 0.5 : m.opacity} strokeWidth={m.width} strokeDasharray={m.dash} strokeLinecap="round" /></svg>
