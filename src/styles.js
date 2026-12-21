@@ -245,6 +245,7 @@ export const css = `
   .r-brand { display:flex; align-items:center; gap:6px; font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--r-mute); }
   .r-brand img { height:16px; }
   .r-meta { text-align:right; font-size:12px; }
+  .r-head p.r-dx { color:var(--r-ink); margin-top:4px; }
   .r-section { margin:18px 0; break-inside:avoid; }
   .r-section h2 { font-size:14px; text-transform:uppercase; letter-spacing:.05em; margin:0 0 8px; padding-bottom:4px; border-bottom:1px solid var(--r-line); }
   .r-section h3 { font-size:13px; margin:12px 0 4px; }
@@ -329,6 +330,23 @@ export const css = `
   /* Repeat: quiet chip in card headers, list opens beneath */
   .repeat-btn { display:inline-flex; align-items:center; gap:5px; color:var(--mute); }
   .repeat-menu { min-width:230px; max-height:320px; overflow:auto; }
+  /* symptoms: link line under a ticked one, trigger chips */
+  .check li.sym-why { padding:0 0 6px 34px; cursor:default; border:0; background:none; min-height:0; }
+  .sym-link { font-size:12px; color:var(--mute); text-align:left; padding:0; display:block; }
+  .sym-one .sym-link { margin-top:2px; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin:4px 0 6px; }
+  .chips button { border:1px solid var(--line); background:var(--card); color:var(--ink); font:inherit; font-size:13px; padding:6px 11px; border-radius:999px; cursor:pointer; }
+  .chips button.on { background:var(--ink); color:var(--bg); border-color:var(--ink); box-shadow:0 0 10px var(--glow); }
+  .check-line { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--ink2); margin:0 0 10px; cursor:pointer; }
+  /* bowel: Bristol chart as tappable rows */
+  .bristol { display:grid; gap:6px; margin-bottom:10px; }
+  .bristol button { display:flex; align-items:center; gap:12px; text-align:left; border:1px solid var(--line); background:var(--card); color:var(--ink); font:inherit; font-size:13px; padding:8px 12px; border-radius:10px; cursor:pointer; }
+  .bristol button:hover { background:var(--acc-soft); }
+  .bristol b { font-size:16px; width:18px; text-align:center; }
+  .bristol small { display:block; font-size:11px; color:var(--mute); }
+  .bowel-time input { max-width:150px; }
+  .time-edit { width:auto; font-size:13px; padding:2px 6px; }
+  .btn.on { background:var(--acc-soft); color:var(--acc-ink); }
   .repeat-search { position:sticky; top:-5px; z-index:1; display:block; width:100%; box-sizing:border-box; margin:-5px 0 4px; padding:9px 10px; border:0; border-bottom:1px solid var(--line2); border-radius:12px 12px 0 0; background:var(--card); color:var(--ink); font:inherit; font-size:16px; outline:none; }
   .repeat-menu button small { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   /* --- schedule fields --- */

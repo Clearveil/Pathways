@@ -12,7 +12,7 @@ import { reportPDF, saveFile } from "../lib/pdf.js";
 
 const RANGES = [["1M", 30], ["3M", 91], ["6M", 182], ["1Y", 365], ["All", "all"], ["Custom", "custom"]];
 
-export default function Reports({ data, email, onBack }) {
+export default function Reports({ data, email, diagnoses = [], onBack }) {
   const first = data.entries.map((e) => e.date).sort()[0] || today();
   const [range, setRange] = useState("3M");
   const [custom, setCustom] = useState({ from: addDays(today(), -29), to: today() });
@@ -21,6 +21,7 @@ export default function Reports({ data, email, onBack }) {
   const [open, setOpen] = useState(null);     // report being viewed
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [withDx, setWithDx] = useState(true);
 
   useEffect(() => { store.listReports().then(setList).catch((e) => { setList([]); setErr(e.message); }); }, []);
 
@@ -32,7 +33,7 @@ export default function Reports({ data, email, onBack }) {
   const create = async () => {
     setErr(""); setBusy(true);
     try {
-      const content = buildReport(data, { from, to, title: title.trim(), email });
+      const content = buildReport(data, { from, to, title: title.trim(), email, diagnoses: withDx ? diagnoses : [] });
       const r = { id: uid(), from, to, title: title.trim(), content, createdAt: new Date().toISOString() };
       await store.saveReport(r);
       setList((l) => [r, ...(l || [])]);
@@ -64,6 +65,7 @@ export default function Reports({ data, email, onBack }) {
         <label className="ht-field">Title <span className="hint" style={{ marginTop: -4 }}>Optional — e.g. "For Dr. Lee, March visit"</span>
           <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Health report" maxLength={80} />
         </label>
+        {diagnoses.length > 0 && <label className="check-line"><input type="checkbox" checked={withDx} onChange={(e) => setWithDx(e.target.checked)} /> Include my diagnoses ({diagnoses.join(", ")})</label>}
         {err && <p className="warn">{err}</p>}
         <button className="btn" onClick={create} disabled={busy || loggedInRange === 0}>{busy ? "Creating…" : loggedInRange === 0 ? "No logged days in this period" : "Create report"}</button>
       </div>
@@ -173,6 +175,7 @@ function ReportArticle({ c }) {
             <div className="r-brand"><img src="/logo.png" alt="" /> Pathways</div>
             <h1>{c.title || "Health report"}</h1>
             <p>{fmtDay(c.from)} – {fmtDay(c.to)} · {c.daysLogged} of {c.daysInRange} days logged</p>
+            {c.diagnoses?.length > 0 && <p className="r-dx">Diagnoses: {c.diagnoses.join(", ")}</p>}
           </div>
           <p className="r-meta">Created {fmtDay(localDate(c.generatedAt))}{c.email ? <><br />{c.email}</> : null}</p>
         </header>
@@ -281,14 +284,33 @@ function ReportArticle({ c }) {
           </table>
         </section>}
 
+        {c.symptoms?.length > 0 && <section className="r-section">
+          <h2>Symptoms</h2>
+          <table className="r-table">
+            <thead><tr><th>Symptom</th><th>Days</th><th>Linked by the person to</th></tr></thead>
+            <tbody>{c.symptoms.map((s) => <tr key={s.name}><td>{s.name}</td><td>{s.days} of {c.daysInRange}</td><td>{s.links.length ? s.links.map(([n, k]) => `${n} (${k})`).join(", ") : <span className="r-muted">—</span>}</td></tr>)}</tbody>
+          </table>
+          <p className="r-note">Links are the person's own guesses at a cause, noted when the symptom happened. They are not findings from the data.</p>
+        </section>}
+
+        {c.bowel && <section className="r-section">
+          <h2>Bowel movements</h2>
+          <p style={{ margin: "0 0 6px" }}>{c.bowel.total} logged over {c.bowel.days} day{c.bowel.days === 1 ? "" : "s"} ({(c.bowel.total / c.bowel.days).toFixed(1)} a day){c.bowel.none ? `, including ${c.bowel.none} day${c.bowel.none === 1 ? "" : "s"} with none` : ""}.</p>
+          {c.bowel.total > 0 && <table className="r-table">
+            <thead><tr><th>Bristol type</th>{c.bowel.types.map((_, k) => <th key={k}>{k + 1}</th>)}</tr></thead>
+            <tbody><tr><td>Times</td>{c.bowel.types.map((n, k) => <td key={k}>{n}</td>)}</tr></tbody>
+          </table>}
+          <p className="r-note">Bristol stool chart: 1–2 hard, 3–4 typical, 5–7 loose. Days with nothing logged are left out.</p>
+        </section>}
+
         <section className="r-section r-appendix">
           <h2>Daily log</h2>
           <table className="r-table r-daily">
-            <thead><tr><th>Date</th>{core.map((m) => <th key={m.key}>{m.label === "Mental clarity" ? "Clarity" : m.label === "Inflammation" ? "Inflam." : m.label}</th>)}<th>Flare</th><th>Notes</th></tr></thead>
+            <thead><tr><th>Date</th>{core.map((m) => <th key={m.key}>{m.label === "Mental clarity" ? "Clarity" : m.label === "Inflammation" ? "Inflam." : m.label}</th>)}<th>Flare</th>{c.symptoms?.length > 0 && <th>Symptoms</th>}<th>Notes</th></tr></thead>
             <tbody>{c.daily.filter((d) => d.energy != null).map((d) => <tr key={d.date}>
               <td>{fmtDay(d.date, { month: "short", day: "numeric" })}</td>
               {core.map((m) => <td key={m.key}>{d[m.key] ?? "—"}</td>)}
-              <td>{d.flare ? `${d.flare}/5` : ""}</td><td>{d.notes}</td>
+              <td>{d.flare ? `${d.flare}/5` : ""}</td>{c.symptoms?.length > 0 && <td>{(d.symptoms || []).join(", ")}</td>}<td>{d.notes}</td>
             </tr>)}</tbody>
           </table>
         </section>

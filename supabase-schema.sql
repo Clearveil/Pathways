@@ -596,3 +596,147 @@ end $$;
 
 create trigger t_log_measures after insert or update or delete on public.measures
   for each row execute function public.log_changes();
+
+-- ---------------------------------------------------------------------------
+-- Migration `symptoms_bowel_diagnoses` (2026-12-20).
+-- ---------------------------------------------------------------------------
+-- Symptoms a person usually gets, kept in their Index. Like measures, removing
+-- one archives it, so past days keep their names and history.
+create table public.symptoms (
+  user_id     uuid not null references auth.users on delete cascade,
+  id          text not null,
+  name        text not null check (char_length(btrim(name)) between 1 and 40),
+  archived_at timestamptz,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now(),
+  primary key (user_id, id)
+);
+alter table public.symptoms enable row level security;
+create policy "symptoms: read own" on public.symptoms for select to authenticated using ((select auth.uid()) = user_id);
+create policy "symptoms: add own" on public.symptoms for insert to authenticated with check ((select auth.uid()) = user_id);
+create policy "symptoms: change own" on public.symptoms for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+revoke all on public.symptoms from anon;
+revoke delete, truncate on public.symptoms from authenticated;
+create trigger t_symptoms before update on public.symptoms for each row execute function public.touch_updated_at();
+
+-- At most 40 in use at a time, so the Day view stays usable.
+create or replace function public.enforce_symptom_limit()
+returns trigger language plpgsql
+set search_path = ''
+as $$
+begin
+  perform pg_advisory_xact_lock(hashtextextended('symptoms:' || new.user_id::text, 0));
+  if (select count(*) from public.symptoms s where s.user_id = new.user_id and s.archived_at is null) > 40 then
+    raise exception 'You can keep up to 40 symptoms in your list at a time.' using errcode = 'check_violation';
+  end if;
+  return new;
+end $$;
+revoke execute on function public.enforce_symptom_limit() from public, anon, authenticated;
+create trigger t_symptom_limit after insert or update on public.symptoms
+  for each row when (new.archived_at is null) execute function public.enforce_symptom_limit();
+
+-- A day's symptoms: [{ id, sid (Index symptom id, or null for a one-off),
+-- name, triggers: [{ kind, name, day: 0 today | -1 yesterday }] }].
+create or replace function public.valid_symptoms(s jsonb)
+returns boolean language plpgsql immutable
+set search_path = ''
+as $$
+declare v jsonb;
+begin
+  if s is null or jsonb_typeof(s) <> 'array' or jsonb_array_length(s) > 60 then return false; end if;
+  for v in select value from jsonb_array_elements(s) loop
+    if jsonb_typeof(v) <> 'object' or jsonb_typeof(v->'name') is distinct from 'string' then return false; end if;
+    if char_length(btrim(v->>'name')) not between 1 and 40 then return false; end if;
+    if v ? 'triggers' and (jsonb_typeof(v->'triggers') <> 'array' or jsonb_array_length(v->'triggers') > 80) then return false; end if;
+  end loop;
+  return true;
+end $$;
+
+-- A day's bowel movements: [{ id, type: 1..7 (the Bristol stool chart),
+-- time: "HH:MM" or "" }].
+create or replace function public.valid_bowel(b jsonb)
+returns boolean language plpgsql immutable
+set search_path = ''
+as $$
+declare v jsonb;
+begin
+  if b is null or jsonb_typeof(b) <> 'array' or jsonb_array_length(b) > 20 then return false; end if;
+  for v in select value from jsonb_array_elements(b) loop
+    if jsonb_typeof(v) <> 'object' or jsonb_typeof(v->'type') is distinct from 'number' then return false; end if;
+    if (v->>'type')::numeric not between 1 and 7 or (v->>'type')::numeric % 1 <> 0 then return false; end if;
+    if coalesce(v->>'time', '') !~ '^(([01][0-9]|2[0-3]):[0-5][0-9])?$' then return false; end if;
+  end loop;
+  return true;
+end $$;
+
+alter table public.entries
+  add column symptoms jsonb not null default '[]',
+  add column bowel jsonb not null default '[]',
+  add column bowel_none boolean not null default false,
+  add constraint entries_symptoms_valid check (public.valid_symptoms(symptoms)),
+  add constraint entries_bowel_valid check (public.valid_bowel(bowel));
+
+-- Diagnoses the person chooses to note on their profile. Only they can read
+-- or change them; each report asks whether to include them.
+create or replace function public.valid_diagnoses(d jsonb)
+returns boolean language plpgsql immutable
+set search_path = ''
+as $$
+declare v jsonb;
+begin
+  if d is null or jsonb_typeof(d) <> 'array' or jsonb_array_length(d) > 20 then return false; end if;
+  for v in select value from jsonb_array_elements(d) loop
+    if jsonb_typeof(v) <> 'string' or char_length(btrim(v #>> '{}')) not between 1 and 80 then return false; end if;
+  end loop;
+  return true;
+end $$;
+alter table public.profiles
+  add column diagnoses jsonb not null default '[]',
+  add constraint profiles_diagnoses_valid check (public.valid_diagnoses(diagnoses));
+grant update (diagnoses) on public.profiles to authenticated;
+
+-- Same function as before, plus symptoms in the list of what to watch.
+create or replace function public.log_changes()
+returns trigger language plpgsql security definer
+set search_path = public
+as $$
+declare
+  o jsonb; n jsonb; k text; watch text[];
+begin
+  if tg_table_name = 'interventions' then
+    watch := array['name','type','dose_amount','dose_unit','dose_note','doses_per_day','days','times','start_date','end_date','status','intensity','archived_at'];
+  elsif tg_table_name = 'foods' then
+    watch := array['name','kind','size','category','status','confidence','archived_at'];
+  elsif tg_table_name = 'measures' then
+    watch := array['name','higher_better','archived_at'];
+  elsif tg_table_name = 'symptoms' then
+    watch := array['name','archived_at'];
+  end if;
+
+  if tg_op = 'INSERT' then
+    n := to_jsonb(new);
+    insert into public.change_log (user_id, tbl, row_id, name, action, new_value)
+    values (new.user_id, tg_table_name, new.id, n->>'name', 'added', n - 'user_id' - 'updated_at');
+    return new;
+  elsif tg_op = 'DELETE' then
+    if not exists (select 1 from auth.users u where u.id = old.user_id) then
+      return old;  -- the account itself is being erased
+    end if;
+    o := to_jsonb(old);
+    insert into public.change_log (user_id, tbl, row_id, name, action, old_value)
+    values (old.user_id, tg_table_name, old.id, coalesce(o->>'name', o->>'date'), 'removed', o - 'user_id');
+    return old;
+  else
+    o := to_jsonb(old); n := to_jsonb(new);
+    foreach k in array watch loop
+      if (o->k) is distinct from (n->k) then
+        insert into public.change_log (user_id, tbl, row_id, name, action, field, old_value, new_value)
+        values (new.user_id, tg_table_name, new.id, n->>'name', 'changed', k, o->k, n->k);
+      end if;
+    end loop;
+    return new;
+  end if;
+end $$;
+
+create trigger t_log_symptoms after insert or update or delete on public.symptoms
+  for each row execute function public.log_changes();

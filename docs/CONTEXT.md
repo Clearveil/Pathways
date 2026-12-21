@@ -72,6 +72,8 @@ discussed), first as a web app, then possibly as an app-store app.
 | `src/lib/insights.js` | Honest insight engine. Groups: Macro, Micro, No clear difference, Still collecting, Notes |
 | `src/lib/utils.js` | Dates, `migrate`, schedules, `testWindows`, `testStart`, `changesOf` |
 | `src/lib/dose.js` | Dose parsing, units, splitting into portions |
+| `src/components/Symptoms.jsx`, `Bowel.jsx` + `src/lib/symptoms.js` | Symptom list (Index), Day checklist with "did anything set it off?" links (that day and the day before, kept as the person's guesses), bowel movements on the Bristol chart |
+| `src/components/Diagnoses.jsx` | Optional diagnoses on the profile; each report asks whether to include them |
 | `src/components/Measures.jsx` + `src/lib/measures.js` | "Things you track": up to 10 ratings of a person's own, with names, direction, limits and line styles |
 | `src/lib/merge.js` | Newest-wins merge for backups and recovered saves |
 | `src/lib/phone.js` | Phone normalising and the marketing-consent text |
@@ -97,6 +99,13 @@ discussed), first as a web app, then possibly as an app-store app.
   11. delete_my_account
   12. phone_in_one_place
   13. own_measures
+  14. symptoms_bowel_diagnoses
+- **Symptoms and bowel:** the list lives in `symptoms` (archive only, 40 max).
+  Each day keeps its own copy in `entries.symptoms` (name, list id or null
+  for a one-off, links), plus `entries.bowel` and `entries.bowel_none`. An
+  unticked symptom on a rated day counts as not had. No automatic times:
+  the owner pointed out food logged at night would get a wrong time; only
+  bowel movements have a time, prefilled when logging today, editable.
 - **Tables:** profiles, entries, foods, interventions, meal_plan, workout_plan,
   change_log (written by triggers, read-only to the browser), and reports
   (read and insert only).

@@ -2,6 +2,7 @@
 // storage or React. Every other module imports what it needs from here.
 import { parseDose, normUnit, fmtAmt, partsOf } from "./dose.js";
 import { cleanMeasures, cleanRatings } from "./measures.js";
+import { cleanSymptomList, cleanHad, cleanBowel } from "./symptoms.js";
 
 export const KEY = "health-tracker-v1";
 export const iso = (d) => { const x = new Date(d); return `${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,"0")}-${String(x.getDate()).padStart(2,"0")}`; };
@@ -9,7 +10,7 @@ export const today = () => iso(new Date());
 export const addDays = (ds, n) => { const d = new Date(ds + "T12:00:00"); d.setDate(d.getDate() + n); return iso(d); };
 export const uid = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2, 9));
 export const SCHEMA = 2;
-export const EMPTY = { schema: SCHEMA, entries: [], foods: [], interventions: [], meals: [], workouts: [], measures: [], doseChanges: [] };
+export const EMPTY = { schema: SCHEMA, entries: [], foods: [], interventions: [], meals: [], workouts: [], measures: [], symptoms: [], doseChanges: [] };
 export const now = () => new Date().toISOString();
 
 // Normalizes any older saved shape forward. Every row ends up with a stable id
@@ -28,10 +29,16 @@ export function migrate(raw) {
   d.workouts = (d.workouts || []).map((w) => ({ ...stamp(w), planKey: w.planKey || `${w.workout}|${w.details}` }));
   d.entries = (d.entries || []).map((e) => {
     const { sleep, ...rest } = e;
-    if (rest.custom !== undefined) rest.custom = cleanRatings(rest.custom);   // left out, not blank, on days saved before it existed
+    // Left out, not blank, on days saved before these existed, so an older
+    // copy of the app can't wipe them when merged (see merge.js).
+    if (rest.custom !== undefined) rest.custom = cleanRatings(rest.custom);
+    if (rest.symptoms !== undefined) rest.symptoms = cleanHad(rest.symptoms);
+    if (rest.bowel !== undefined) rest.bowel = cleanBowel(rest.bowel);
+    if (rest.bowelNone !== undefined) rest.bowelNone = !!rest.bowelNone && !(rest.bowel || []).length;
     return { ...stamp(rest), doses: rest.doses || {}, doseNotes: rest.doseNotes || {}, drinks: rest.drinks || [], activityStatus: rest.activityStatus || {}, routineExtras: rest.routineExtras || [], extras: (rest.extras || []).map(stamp), extraWorkouts: (rest.extraWorkouts || []).map(stamp) };
   });
   d.measures = cleanMeasures(d.measures, now());
+  d.symptoms = cleanSymptomList(d.symptoms, now());
   d.doseChanges = d.doseChanges || [];
   d.deleted = d.deleted || [];
   d.schema = SCHEMA;
@@ -194,7 +201,8 @@ export function offPlanDoses(data, e) {
 // everywhere: never shown as missed, never counted in insights.
 export const touched = (e) => !!e && (logged(e) || e.inflammation != null || e.clarity != null || e.stress != null || Object.keys(e.custom || {}).length > 0 || !!e.notes?.trim()
   || (e.taken || []).length > 0 || (e.meals || []).length > 0 || (e.extras || []).length > 0 || (e.drinks || []).length > 0
-  || (e.extraWorkouts || []).length > 0 || (e.routineExtras || []).length > 0 || Object.keys(e.activityStatus || {}).length > 0 || Object.keys(e.woStatus || {}).length > 0);
+  || (e.extraWorkouts || []).length > 0 || (e.routineExtras || []).length > 0 || Object.keys(e.activityStatus || {}).length > 0 || Object.keys(e.woStatus || {}).length > 0
+  || (e.symptoms || []).length > 0 || (e.bowel || []).length > 0 || !!e.bowelNone);
 export const adherence = (data, e, ds) => {
   const due = activeOn(data, ds).filter((i) => !usesStatus(i));
   if (!due.length) return null;

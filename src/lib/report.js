@@ -14,7 +14,7 @@ export const fmtDay = (ds, opts = { month: "short", day: "numeric", year: "numer
 
 const FIELD_TEXT = { status: "status", days: "days", times: "times", doses_per_day: "how it's taken", start_date: "start date", end_date: "end date", intensity: "intensity", dose_unit: "dose unit", name: "name", category: "category", confidence: "confidence", kind: "section", size: "usual size", type: "section", dose_note: "note" };
 
-export function buildReport(data, { from, to, title, email }) {
+export function buildReport(data, { from, to, title, email, diagnoses }) {
   const len = dayDiff(from, to) + 1;
   const prevTo = addDays(from, -1), prevFrom = addDays(from, -len);
   const inRange = data.entries.filter((e) => e.date >= from && e.date <= to).sort((a, b) => a.date.localeCompare(b.date));
@@ -55,7 +55,29 @@ export function buildReport(data, { from, to, title, email }) {
     drinks: (e.drinks || []).map((x) => `${x.name}${x.size ? ` ${x.size}` : ""}${(x.qty || 1) > 1 ? ` ×${x.qty}` : ""}`),
     oneOffs: [...(e.extraWorkouts || []).map((x) => x.workout), ...(e.routineExtras || []).map((x) => x.name)],
     differentDoses: offPlanText(e.date),
+    symptoms: (e.symptoms || []).map((x) => x.name),
+    bowel: e.bowelNone ? "none" : (e.bowel || []).map((b) => `type ${b.type}${b.time ? ` at ${b.time}` : ""}`),
   }));
+
+  // ---- symptoms in the period: how many days each, and what the person
+  // linked them to (their own guesses, labelled as such in the report)
+  const symBy = {};
+  inRange.forEach((e) => (e.symptoms || []).forEach((x) => {
+    const k = x.name.trim().toLowerCase(); if (!k) return;
+    const s = (symBy[k] ||= { name: x.name.trim(), days: 0, links: {} });
+    s.days += 1;
+    (x.triggers || []).forEach((t) => { const lk = `${t.name}${t.day === -1 ? " the day before" : ""}`; s.links[lk] = (s.links[lk] || 0) + 1; });
+  }));
+  const symptoms = Object.values(symBy).sort((a, b) => b.days - a.days || a.name.localeCompare(b.name))
+    .map((s) => ({ name: s.name, days: s.days, links: Object.entries(s.links).sort((a, b) => b[1] - a[1]).slice(0, 6) }));
+
+  // ---- bowel movements in the period
+  const bDays = inRange.filter((e) => (e.bowel || []).length || e.bowelNone);
+  const bAll = bDays.flatMap((e) => e.bowel || []);
+  const bowel = bDays.length ? {
+    days: bDays.length, total: bAll.length, none: bDays.filter((e) => !(e.bowel || []).length).length,
+    types: [1, 2, 3, 4, 5, 6, 7].map((t) => bAll.filter((b) => b.type === t).length),
+  } : null;
 
   // ---- what changed: starts, stops, dose changes, plus status/schedule edits from the log
   const timeline = [];
@@ -65,6 +87,8 @@ export function buildReport(data, { from, to, title, email }) {
   (data.changes || []).forEach((c) => {
     const d = localDate(c.at);
     if (c.tbl === "entries" && c.action === "removed") return push(d, `Removed the log for ${fmtDay(c.name, { month: "short", day: "numeric" })}`);
+    // Editing the symptom list isn't a change to the routine; days show what was had.
+    if (c.tbl === "symptoms") return;
     if (c.tbl === "measures") {
       if (c.action === "added" || (c.field === "archived_at" && !c.newValue)) return push(d, `Started tracking ${c.name}`);
       if (c.field === "archived_at") return push(d, `Stopped tracking ${c.name}`);
@@ -125,6 +149,7 @@ export function buildReport(data, { from, to, title, email }) {
   if (tests.length) bits.push(`${tests.length} test${tests.length === 1 ? "" : "s"} in this period`);
   if (timeline.length) bits.push(`${timeline.length} change${timeline.length === 1 ? "" : "s"} to the routine`);
   if (doseChanges.length) bits.push(`${doseChanges.length} dose change${doseChanges.length === 1 ? "" : "s"}`);
+  if (symptoms.length) bits.push(`${symptoms.length} different symptom${symptoms.length === 1 ? "" : "s"} logged`);
   if (offPlan.length) bits.push(`${offPlan.length} time${offPlan.length === 1 ? "" : "s"} a different amount than usual was taken`);
 
   return {
@@ -132,15 +157,18 @@ export function buildReport(data, { from, to, title, email }) {
     daysInRange: len, daysLogged: E.length, summary: bits.join(". ") + ".",
     measures, ownColumns: daysRated.filter((m) => m.own).map((m) => ({ key: m.key, label: m.label })), flares: flareDays.map((e) => ({ date: e.date, severity: e.severity || null, notes: (e.notes || "").trim() })),
     daily, timeline, tests, findings, routine, foods: tol("food"), drinks: tol("drink"),
-    doseChanges, offPlan,
+    doseChanges, offPlan, symptoms, bowel,
+    diagnoses: (diagnoses || []).filter(Boolean),
   };
 }
 
 // Spreadsheet version: one row per day, every field.
 export function reportCSV(c) {
+  // Reports saved before symptoms existed keep exporting exactly as they did.
+  const sb = c.daily.some((d) => d.symptoms !== undefined);
   const q = (v) => { const s = Array.isArray(v) ? v.join("; ") : v == null ? "" : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  const head = ["date", "energy", "inflammation", "mental_clarity", "stress", "flare_severity", "activity_level", "taken", "different_from_usual_dose", "dose_changes", "activities_done", "activities_skipped", "one_offs", "food", "drinks", "notes", ...(c.ownColumns || []).map((m) => q(m.label))];
+  const head = ["date", "energy", "inflammation", "mental_clarity", "stress", "flare_severity", "activity_level", "taken", "different_from_usual_dose", "dose_changes", "activities_done", "activities_skipped", "one_offs", "food", "drinks", ...(sb ? ["symptoms", "bowel_movements"] : []), "notes", ...(c.ownColumns || []).map((m) => q(m.label))];
   const changesOn = (date) => (c.doseChanges || []).filter((x) => x.date === date).map((x) => `${x.name} ${x.change}${x.reason ? `: ${x.reason}` : ""}`);
-  const rows = c.daily.map((d) => [d.date, d.energy, d.inflammation, d.clarity, d.stress, d.flare, d.activity, d.taken, d.differentDoses || [], changesOn(d.date), d.done, d.skipped, d.oneOffs, d.food, d.drinks, d.notes, ...(c.ownColumns || []).map((m) => d[m.key])].map(q).join(","));
+  const rows = c.daily.map((d) => [d.date, d.energy, d.inflammation, d.clarity, d.stress, d.flare, d.activity, d.taken, d.differentDoses || [], changesOn(d.date), d.done, d.skipped, d.oneOffs, d.food, d.drinks, ...(sb ? [d.symptoms || [], d.bowel || []] : []), d.notes, ...(c.ownColumns || []).map((m) => d[m.key])].map(q).join(","));
   return [head.join(","), ...rows].join("\n");
 }

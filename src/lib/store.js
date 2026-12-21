@@ -35,6 +35,7 @@ const TABLES = {
       activity: nul(e.activity), activity_auto: !!e.activityAuto, activity_note: nul(e.activityNote), notes: nul(e.notes),
       taken: e.taken || [], doses: e.doses || {}, custom: e.custom || {}, dose_notes: e.doseNotes || {}, meals_done: e.meals || [], wo_status: e.woStatus || {},
       extras: e.extras || [], extra_workouts: e.extraWorkouts || [], drinks: e.drinks || [], activity_status: e.activityStatus || {}, routine_extras: e.routineExtras || [],
+      symptoms: e.symptoms || [], bowel: e.bowel || [], bowel_none: !!e.bowelNone,
       updated_at: stamp(e.updatedAt),
     }),
     fromRow: (r) => ({
@@ -43,6 +44,7 @@ const TABLES = {
       activity: str(r.activity), activityAuto: !!r.activity_auto, activityNote: str(r.activity_note), notes: str(r.notes),
       taken: r.taken || [], doses: r.doses || {}, custom: r.custom || {}, doseNotes: r.dose_notes || {}, meals: r.meals_done || [], woStatus: r.wo_status || {},
       extras: r.extras || [], extraWorkouts: r.extra_workouts || [], drinks: r.drinks || [], activityStatus: r.activity_status || {}, routineExtras: r.routine_extras || [],
+      symptoms: r.symptoms || [], bowel: r.bowel || [], bowelNone: !!r.bowel_none,
       updatedAt: stamp(r.updated_at),
     }),
   },
@@ -65,6 +67,12 @@ const TABLES = {
     table: "workout_plan", order: "date",
     toRow: (w) => ({ id: w.id, date: w.date, workout: w.workout, details: nul(w.details), plan_key: w.planKey || `${w.workout}|${w.details}`, updated_at: stamp(w.updatedAt) }),
     fromRow: (r) => ({ id: r.id, date: r.date, workout: r.workout, details: str(r.details), planKey: r.plan_key, updatedAt: stamp(r.updated_at) }),
+  },
+  // The symptom list. Like measures, after the day's entry on purpose.
+  symptoms: {
+    table: "symptoms", order: "created_at",
+    toRow: (s) => ({ id: s.id, name: s.name, archived_at: s.archivedAt || null, created_at: stamp(s.createdAt), updated_at: stamp(s.updatedAt) }),
+    fromRow: (r) => ({ id: r.id, name: r.name, archivedAt: r.archived_at || "", createdAt: stamp(r.created_at), updatedAt: stamp(r.updated_at) }),
   },
   // Last on purpose: if the database refuses one (more than 10 in use), the
   // day's entry has already been saved.
@@ -196,12 +204,12 @@ const supabaseStore = {
   // The signed-in person's profile row: plan and the like.
   async profile() {
     const userId = await requireUser();
-    const { data } = await supabase.from("profiles").select("plan, phone, marketing_texts").eq("id", userId).maybeSingle();
+    const { data } = await supabase.from("profiles").select("plan, phone, marketing_texts, diagnoses").eq("id", userId).maybeSingle();
     return data || { plan: "free" };
   },
 
-  // Only phone and texting consent can be changed from the browser; the
-  // database refuses anything else on profiles.
+  // Only phone, texting consent and diagnoses can be changed from the
+  // browser; the database refuses anything else on profiles.
   async updateProfile(patch) {
     const userId = await requireUser();
     const { error } = await supabase.from("profiles").update(patch).eq("id", userId);

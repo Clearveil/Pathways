@@ -16,6 +16,7 @@
 // with 14 ratings, the biggest gap would often be plain chance. See ownGap.
 
 import { CORE_MEASURES, ownMeasures, ratingOf } from "./measures.js";
+import { bristolGroup } from "./symptoms.js";
 import { today, addDays, mealsOn, workoutsOn, logged, adherence, usesStatus, scheduledOn, changesOf, testWindows, testStart, offPlanDoses, isActivity } from "./utils.js";
 
 export const NOISE = 0.5;  // under this, day-to-day noise
@@ -383,6 +384,42 @@ export function buildInsights(data) {
   withWithout("Drink", collect((e) => (e.drinks || []).map((d) => d.name)), 4);
   withWithout("Outside the routine", collect((e) => (e.routineExtras || []).map((x) => x.name)), 3, "Something taken only on bad days will look worse here for that reason alone — check the notes before reading it as cause.");
   if (n >= 14) withWithout("Off-plan food", collect((e) => (e.extras || []).map((x) => x.items)), 3);
+  // Activities logged with + Add instead of from the Index (the gym on a
+  // day it wasn't planned). Each name gets its own comparison.
+  withWithout("One-off activity", collect((e) => (e.extraWorkouts || []).map((x) => x.workout)), 3, "With activity, the next day is usually the fairer test.");
+
+  // ---- Symptoms ------------------------------------------------------------------------------
+  // How often each one comes up, and what the person linked it to. The links
+  // are their own guesses and are reported as that, never as a finding.
+  {
+    const by = {};
+    E.forEach((e) => (e.symptoms || []).forEach((x) => {
+      const k = x.name.trim().toLowerCase(); if (!k) return;
+      const s = (by[k] ||= { name: x.name.trim(), days: new Set(), links: {} });
+      s.days.add(e.date);
+      (x.triggers || []).forEach((t) => { const lk = `${t.name}${t.day === -1 ? " the day before" : ""}`; s.links[lk] = (s.links[lk] || 0) + 1; });
+    }));
+    const last30 = E.slice(-30).map((e) => e.date);
+    Object.values(by).filter((s) => s.days.size >= 2).sort((a, b) => b.days.size - a.days.size).forEach((s) => {
+      const recent = last30.filter((d) => s.days.has(d)).length;
+      const links = Object.entries(s.links).sort((a, b) => b[1] - a[1]).slice(0, 5);
+      card({ kind: "info", tone: "flat", title: `Symptom: ${s.name}`,
+        body: `${s.days.size} of your ${n} rated days${last30.length >= 14 ? `, ${recent} in the last ${last30.length}` : ""}. ${links.length ? `You linked it to ${links.map(([k, c]) => `${k} (${c})`).join(", ")}. Those are your own guesses, not something the numbers have shown.` : "No causes linked yet. Tapping \"Anything set it off?\" when it happens builds this up."}` });
+    });
+  }
+
+  // ---- Bowel movements -----------------------------------------------------------------------
+  {
+    const days = data.entries.filter((e) => (e.bowel || []).length || e.bowelNone);
+    if (days.length >= 7) {
+      const all = days.flatMap((e) => e.bowel || []);
+      const hard = days.filter((e) => (e.bowel || []).some((b) => bristolGroup(b.type) === "hard")).length;
+      const loose = days.filter((e) => (e.bowel || []).some((b) => bristolGroup(b.type) === "loose")).length;
+      const none = days.filter((e) => !(e.bowel || []).length).length;
+      card({ kind: "info", tone: "flat", title: "Bowel movements",
+        body: `${(all.length / days.length).toFixed(1)} a day on average over ${days.length} logged days${none ? `, including ${none} day${none === 1 ? "" : "s"} with none` : ""}. Hard (types 1–2) on ${hard} day${hard === 1 ? "" : "s"}, loose (5–7) on ${loose}.` });
+    }
+  }
 
   // ---- Meal plan ---------------------------------------------------------------------------
   const withMeals = E.map((e) => ({ e, m: mealsOn(data, e, e.date) })).filter((x) => x.m);

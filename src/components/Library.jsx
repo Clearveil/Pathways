@@ -2,6 +2,7 @@ import { useState } from "react";
 import { now } from "../lib/utils.js";
 import { today, addDays, uid, FOOD_STATUS, CONFIDENCE, INT_TYPE, INT_STATUS, KIND_LABEL, DAY_SHORT, isOn, isActivity, scheduleLabel } from "../lib/utils.js";
 import { useNarrow } from "../lib/useNarrow.js";
+import { SymptomIndex } from "./Symptoms.jsx";
 import { doseHistory, doseStepText } from "../lib/utils.js";
 import { DOSE_UNITS, TIME_UNITS, doseLabel, partsOf, portionOf, fmtAmt, unitFor } from "../lib/dose.js";
 
@@ -22,6 +23,7 @@ export default function Library({ data, save, recordDoseChange, openWindow }) {
       {INT_TYPE.map((kind) => <Interventions key={kind} kind={kind} data={data} save={save} recordDoseChange={recordDoseChange} openWindow={openWindow} />)}
       <Foods kind="food" data={data} save={save} openWindow={openWindow} />
       <Foods kind="drink" data={data} save={save} openWindow={openWindow} />
+      <SymptomIndex data={data} save={save} />
     </div>
   );
 }

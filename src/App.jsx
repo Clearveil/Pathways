@@ -17,6 +17,7 @@ import DeleteAccount from "./components/DeleteAccount.jsx";
 import Modal from "./components/Modal.jsx";
 import { normalizePhone, formatPhone, MARKETING_CONSENT } from "./lib/phone.js";
 import PlanImport from "./components/PlanImport.jsx";
+import Diagnoses from "./components/Diagnoses.jsx";
 import { Share, Sun, Moon, User, CloudCheck, CloudOff, Check, Drive, Upload, Download, Flask } from "./components/Icons.jsx";
 
 const withDoses = (list, extra) => [...(list || []), ...extra.filter((r) => !(list || []).some((x) => x.id === r.id))];
@@ -54,6 +55,7 @@ function HealthTracker({ session, onDeleted }) {
   const [showPlan, setShowPlan] = useState(false);
   const [profile, setProfile] = useState({});                 // phone, marketing_texts
   const [contact, setContact] = useState(null);               // open "Phone & texts" form state
+  const [dxOpen, setDxOpen] = useState(false);                 // "Your diagnoses" window
   const [planImport, setPlanImport] = useState(false);
   const [dataModal, setDataModal] = useState(false);
 
@@ -162,7 +164,7 @@ function HealthTracker({ session, onDeleted }) {
       await store.saveAll(next, me);
       if (!LOCAL_ONLY) unsynced.setData(me, null);
       setStorageOk(true); setMsg("Saved"); setTimeout(() => setMsg(""), 1200);
-      if (next.interventions !== prev.interventions || next.foods !== prev.foods || next.measures !== prev.measures || next.entries.length < prev.entries.length) {
+      if (next.interventions !== prev.interventions || next.foods !== prev.foods || next.measures !== prev.measures || next.symptoms !== prev.symptoms || next.entries.length < prev.entries.length) {
         store.loadChanges().then((changes) => setData((d) => ({ ...d, changes }))).catch(() => {});
       }
     } catch (e) {
@@ -299,6 +301,7 @@ function HealthTracker({ session, onDeleted }) {
           <Menu icon={<User />} text="Account" label="Account">
             <div className="menu-head">{session.user.email}<small>{PLAN_LABEL[plan] || plan} plan</small></div>
             <button onClick={() => setView("reports")}>Reports<small>Create, reopen or reprint</small></button>
+            <button onClick={() => setDxOpen(true)}>Diagnoses<small>{(profile.diagnoses || []).length ? profile.diagnoses.join(", ") : "Optional"}</small></button>
             <button onClick={openContact}>Phone & texts<small>{profile.phone ? formatPhone(profile.phone) + (profile.marketing_texts ? " · texts on" : "") : "Not added"}</small></button>
             {!LOCAL_ONLY && <button onClick={() => setShowPlan(true)}>View plan</button>}
             {!LOCAL_ONLY && <button onClick={signOut}>Sign out</button>}
@@ -320,7 +323,7 @@ function HealthTracker({ session, onDeleted }) {
         {view === "month" && <Month data={data} save={save} date={date} setDate={setDate} goDay={goDay} />}
         {view === "library" && <Library data={data} save={save} recordDoseChange={recordDoseChange} openWindow={openWindow} />}
         {view === "trends" && <Trends data={data} dark={dark} />}
-        {view === "reports" && <Reports data={data} email={LOCAL_ONLY ? "" : session.user.email} onBack={() => setView("day")} />}
+        {view === "reports" && <Reports data={data} email={LOCAL_ONLY ? "" : session.user.email} diagnoses={profile.diagnoses || []} onBack={() => setView("day")} />}
       </main>
       <PlanImport data={data} save={save} open={planImport} onClose={() => setPlanImport(false)} onMessage={setMsg} />
       {dataModal && (
@@ -355,6 +358,10 @@ function HealthTracker({ session, onDeleted }) {
           </div>
         </Modal>
       )}
+      {dxOpen && <Diagnoses current={profile.diagnoses || []} onClose={() => setDxOpen(false)} onSave={async (diagnoses) => {
+        await store.updateProfile({ diagnoses });
+        setProfile({ ...profile, diagnoses }); setDxOpen(false); setMsg("Saved"); setTimeout(() => setMsg(""), 1200);
+      }} />}
       {deleting && <DeleteAccount onClose={() => setDeleting(false)} onBackup={() => exportJSON(true)} onDelete={deleteAccount} />}
       {showPlan && (
         <Modal title="Your plan" onClose={() => setShowPlan(false)}>

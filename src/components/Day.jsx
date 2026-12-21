@@ -2,6 +2,8 @@ import { useState, useEffect, useRef } from "react";
 import { today, addDays, uid, now, ACTIVITY, INT_TYPE, KIND_LABEL, activeOn, isActivity, mealKey, woKey, logged, fmtLong, fmtTime, doseOn, doseHistory } from "../lib/utils.js";
 import { Trash } from "./Icons.jsx";
 import Repeat from "./Repeat.jsx";
+import { SymptomsCard } from "./Symptoms.jsx";
+import { BowelCard } from "./Bowel.jsx";
 import Measures from "./Measures.jsx";
 import { ownMeasures } from "../lib/measures.js";
 import { DOSE_UNITS, TIME_UNITS, doseLabel, doseStep, fmtAmt, partsOf, portionOf, unitFor } from "../lib/dose.js";
@@ -122,7 +124,10 @@ export default function Day({ data, save, recordDoseChange, date, setDate }) {
   const own = ownMeasures(data);
   const setOwn = (id, n) => { const custom = { ...(f.custom || {}) }; if (n == null) delete custom[id]; else custom[id] = n; setNow("custom", custom); };
   const ratedSome = f.inflammation != null || f.clarity != null || f.stress != null || Object.keys(f.custom || {}).length > 0;
-  const saveEntry = (next) => { const row = { ...next, id: next.id || uid(), updatedAt: now() }; setF(row); save({ ...data, entries: [...data.entries.filter((e) => e.date !== date), row].sort((a, b) => a.date.localeCompare(b.date)) }); };
+  // `also` changes other collections in the same save (adding a symptom to
+  // the list while logging it), so neither save overwrites the other.
+  const saveEntryAnd = (next, also) => { const row = { ...next, id: next.id || uid(), updatedAt: now() }; setF(row); save({ ...data, ...also, entries: [...data.entries.filter((e) => e.date !== date), row].sort((a, b) => a.date.localeCompare(b.date)) }); };
+  const saveEntry = (next) => saveEntryAnd(next, {});
   // Drops the whole entry for this day: ratings, notes, checklists, extras.
   // Plans stay; they belong to the calendar, not the day.
   const removeEntry = () => { setConfirmRemove(false); save({ ...data, entries: data.entries.filter((e) => e.date !== date) }); };
@@ -413,6 +418,7 @@ export default function Day({ data, save, recordDoseChange, date, setDate }) {
         <h2>{fmtLong(date)}</h2>
       </div>
       <div className="ht-day">
+        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         <div className="card">
           <h3>{isLogged ? "How the day went" : "How's today going?"}</h3>
           <Scale label="Energy" value={f.energy} onPick={(n) => setNow("energy", n)} />
@@ -436,6 +442,9 @@ export default function Day({ data, save, recordDoseChange, date, setDate }) {
             {existing && !confirmRemove && <button className="ht-link with-icon" onClick={() => setConfirmRemove(true)}><Trash size={13} /> Remove this day</button>}
             {existing && confirmRemove && <span className="confirm">Remove everything logged for this day? <button className="ht-link danger" onClick={removeEntry}>Yes, remove</button><button className="ht-link" onClick={() => setConfirmRemove(false)}>Keep</button></span>}
           </div>
+        </div>
+        <SymptomsCard data={data} f={f} date={date} saveEntry={saveEntry} saveEntryAnd={saveEntryAnd} />
+        <BowelCard f={f} date={date} saveEntry={saveEntry} />
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
