@@ -27,10 +27,11 @@ const SINGULAR = { supplement: "supplement", medication: "medication", treatment
 
 // Most recent distinct items from the last `days` days of entries, newest
 // first. `pick(entry)` returns that day's items; `key(item)` dedupes.
-function recent(entries, date, pick, key, limit = 8, days = 45) {
+// Everything ever logged in a section, most recent first, each item once.
+function recent(entries, date, pick, key) {
   const seen = new Set(), out = [];
-  [...entries].filter((e) => e.date !== date && e.date >= addDays(date, -days)).sort((a, b) => b.date.localeCompare(a.date))
-    .forEach((e) => (pick(e) || []).forEach((x) => { const k = key(x); if (!seen.has(k) && out.length < limit) { seen.add(k); out.push(x); } }));
+  [...entries].filter((e) => e.date !== date).sort((a, b) => b.date.localeCompare(a.date))
+    .forEach((e) => (pick(e) || []).forEach((x) => { const k = key(x); if (!seen.has(k)) { seen.add(k); out.push(x); } }));
   return out;
 }
 
@@ -154,7 +155,7 @@ export default function Day({ data, save, recordDoseChange, date, setDate }) {
   const indexDrinks = data.foods.filter((x) => !x.archivedAt && x.kind === "drink");
   const foodRepeat = [
     ...recent(data.entries, date, (e) => e.extras, (x) => `${x.items.toLowerCase()}|${x.meal}`).map((x) => ({ key: "r" + x.items + x.meal, label: x.items, detail: x.meal !== "meal" ? x.meal : "recent", onPick: () => putExtra(x) })),
-    ...indexFoods.filter((x) => x.status !== "not tolerated").slice(0, 8).map((x) => ({ key: "i" + x.id, label: x.name, detail: "from your Index", onPick: () => putExtra({ items: x.name, meal: "meal" }) })),
+    ...indexFoods.filter((x) => x.status !== "not tolerated").map((x) => ({ key: "i" + x.id, label: x.name, detail: "from your Index", onPick: () => putExtra({ items: x.name, meal: "meal" }) })),
   ].filter((it, k, a) => a.findIndex((b) => b.label.toLowerCase() === it.label.toLowerCase()) === k);
 
   // ---- Drinks ------------------------------------------------------------
@@ -180,7 +181,7 @@ export default function Day({ data, save, recordDoseChange, date, setDate }) {
   const drinkRepeat = [
     ...recent(data.entries, date, (e) => e.drinks, drinkKey).map((d) => ({ key: "r" + drinkKey(d), label: d.name, detail: d.size || "recent", onPick: () => putDrink(d) })),
     ...indexDrinks.filter((x) => x.status !== "not tolerated").map((x) => ({ key: "i" + x.id, label: x.name, detail: x.size || "from your Index", onPick: () => putDrink({ name: x.name, size: x.size || "" }) })),
-  ].filter((it, k, a) => a.findIndex((b) => b.label.toLowerCase() === it.label.toLowerCase() && b.detail === it.detail) === k).slice(0, 10);
+  ].filter((it, k, a) => a.findIndex((b) => b.label.toLowerCase() === it.label.toLowerCase() && b.detail === it.detail) === k);
   // Typing a drink that's in the Index fills in its usual size.
   const onDrinkName = (name) => {
     const hit = indexDrinks.find((x) => x.name.toLowerCase() === name.trim().toLowerCase());
@@ -306,7 +307,7 @@ export default function Day({ data, save, recordDoseChange, date, setDate }) {
   const closeWo = () => { setAddingWo(false); setWoMode(""); setWoPick(""); setEditingWo(null); setNewWo({ workout: "", details: "" }); };
   const woRepeat = [
     ...notTodayActs.map((i) => ({ key: "i" + i.id, label: i.name, detail: [i.doseNote, i.intensity, "not scheduled today"].filter(Boolean).join(" · "), onPick: () => addFromIndex(i) })),
-    ...recent(data.entries, date, (e) => e.extraWorkouts, (x) => `${x.workout.toLowerCase()}|${(x.details || "").toLowerCase()}`, 8, 120)
+    ...recent(data.entries, date, (e) => e.extraWorkouts, (x) => `${x.workout.toLowerCase()}|${(x.details || "").toLowerCase()}`)
       .filter((x) => !(f.extraWorkouts || []).some((y) => y.workout === x.workout && y.details === x.details))
       .map((x) => ({ key: "r" + x.workout + x.details, label: x.workout, detail: [x.details, x.intensity].filter(Boolean).join(" · ") || "recent", onPick: () => saveAct({ ...f, date, extraWorkouts: [...(f.extraWorkouts || []), { id: uid(), workout: x.workout, details: x.details || "", intensity: x.intensity || "" }] }) })),
   ];

@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { LineChart, Line, XAxis, YAxis, ResponsiveContainer, CartesianGrid } from "recharts";
 import { today, addDays, uid, localDate } from "../lib/utils.js";
 import { buildReport, reportCSV, fmtDay } from "../lib/report.js";
 import { ownLine } from "../lib/measures.js";
 import { store } from "../lib/store.js";
+import { reportPDF, saveFile } from "../lib/pdf.js";
 
 // Reports: pick a date range, create a report, print it or save it as a PDF,
 // or download the spreadsheet. Every report created is kept under "Your
@@ -85,17 +86,63 @@ export default function Reports({ data, email, onBack }) {
 }
 
 // ---------------------------------------------------------------------------
-// The report itself. Built to be read quickly: the answer first (summary and
-// averages), then what changed and what was tested, then the detail.
+// Viewing a report: save it as a PDF, print it, or download the spreadsheet.
 // ---------------------------------------------------------------------------
 function ReportView({ r, onBack }) {
   const c = r.content;
+  const name = `pathways-report-${c.from}-to-${c.to}`;
+  const stage = useRef(null);
+  // "" | "making" | "ready" (made, but the phone wants another tap to share)
+  const [pdf, setPdf] = useState({ state: "", file: null, err: "" });
+  const downloadCSV = () => saveFile(new File([reportCSV(c)], `${name}.csv`, { type: "text/csv" }), c.title || "Health report");
+
+  // While making, a hidden full-width copy of the report is on the page, so
+  // a phone still gets a page-shaped PDF. Charts need a moment to size.
+  useEffect(() => {
+    if (pdf.state !== "making") return;
+    let live = true;
+    (async () => {
+      try {
+        if (document.fonts?.ready) await document.fonts.ready;
+        await new Promise((res) => setTimeout(res, 400));
+        if (!live || !stage.current) return;
+        const file = await reportPDF(stage.current, `${name}.pdf`);
+        if (!live) return;
+        const res = await saveFile(file, c.title || "Health report");
+        setPdf(res === "tap" ? { state: "ready", file, err: "" } : { state: "", file: null, err: "" });
+      } catch (e) { console.error(e); if (live) setPdf({ state: "", file: null, err: `Couldn't make the PDF — ${e.message || "something went wrong"}. Print still works on a computer.` }); }
+    })();
+    return () => { live = false; };
+  }, [pdf.state]);
+  const sharePDF = async () => { await saveFile(pdf.file, c.title || "Health report"); setPdf({ state: "", file: null, err: "" }); };
+
+  return (
+    <>
+      <div className="ht-nav no-print">
+        <button onClick={onBack} aria-label="Back">‹</button>
+        <h2>Report</h2>
+        <span className="ht-spacer" />
+        <div className="ht-tools">
+          {pdf.state === "ready"
+            ? <button className="btn sm" onClick={sharePDF}>Share PDF</button>
+            : <button className="btn sm" onClick={() => setPdf({ state: "making", file: null, err: "" })} disabled={pdf.state === "making"}>{pdf.state === "making" ? "Making PDF…" : "Save as PDF"}</button>}
+          <button className="btn ghost sm desk-only" onClick={() => window.print()}>Print</button>
+          <button className="btn ghost sm" onClick={downloadCSV}>Spreadsheet</button>
+        </div>
+      </div>
+      <p className="hint no-print" style={{ marginTop: -6 }}>{pdf.state === "ready" ? "Your PDF is ready. Tap Share PDF to save it to Files, send it, or print it." : "Save as PDF makes a file you can keep in Files, send to a doctor, or print."}</p>
+      {pdf.err && <p className="warn no-print">{pdf.err}</p>}
+      <ReportArticle c={c} />
+      {pdf.state === "making" && <div className="pdf-stage" ref={stage} aria-hidden="true"><ReportArticle c={c} /></div>}
+    </>
+  );
+}
+
+// The report itself. Built to be read quickly: the answer first (summary and
+// averages), then what changed and what was tested, then the detail.
+function ReportArticle({ c }) {
   const weekly = c.daily.length > 120;
   const rows = weekly ? weeklyRows(c.daily, c.measures) : c.daily;
-  const downloadCSV = () => {
-    const blob = new Blob([reportCSV(c)], { type: "text/csv" });
-    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `pathways-report-${c.from}-to-${c.to}.csv`; a.click();
-  };
   const macro = c.findings.filter((f) => f.group === "macro"), micro = c.findings.filter((f) => f.group === "micro"), none = c.findings.filter((f) => f.group === "none");
   const LINES = { energy: { w: 2.25 }, inflammation: { w: 1.75, d: "5 3" }, clarity: { w: 1.75, d: "1 3" }, stress: { w: 1.75, d: "9 3 2 3" } };
   const core = c.measures.filter((m) => !m.own), own = c.measures.filter((m) => m.own);
@@ -120,18 +167,6 @@ function ReportView({ r, onBack }) {
   </>;
 
   return (
-    <>
-      <div className="ht-nav no-print">
-        <button onClick={onBack} aria-label="Back">‹</button>
-        <h2>Report</h2>
-        <span className="ht-spacer" />
-        <div className="ht-tools">
-          <button className="btn sm" onClick={() => window.print()}>Print / Save as PDF</button>
-          <button className="btn ghost sm" onClick={downloadCSV}>Spreadsheet</button>
-        </div>
-      </div>
-      <p className="hint no-print" style={{ marginTop: -6 }}>To save a PDF, choose Print, then "Save as PDF" (on iPhone: Print, then pinch the preview outward and share it).</p>
-
       <article className="report">
         <header className="r-head">
           <div>
@@ -268,7 +303,6 @@ function ReportView({ r, onBack }) {
 
         <footer className="r-foot">Self-reported in Pathways. Patterns over small numbers of days are observations, not diagnoses. Full daily detail is in the spreadsheet download.</footer>
       </article>
-    </>
   );
 }
 

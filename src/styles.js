@@ -27,7 +27,9 @@ export const css = `
   .ht-link:hover { background:var(--acc-soft); color:var(--acc-ink); }
   .ht-main { padding:16px 24px 60px; max-width:1040px; }
   .ht-status { display:flex; align-items:center; gap:10px; font-size:13px; padding:10px 14px; border-radius:12px; background:var(--warn-soft); color:var(--warn-ink); margin-bottom:18px; }
-  .ht-status.clear { background:var(--acc-soft); color:var(--acc-ink); }
+  .ht-status.clear { background:var(--acc-soft); color:var(--acc-ink); font-size:12px; padding:7px 12px; gap:8px; margin-bottom:12px; white-space:nowrap; }
+  .ht-status .status-line { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+  .ht-status.clear .dot { width:6px; height:6px; }
   .ht-status .dot { width:8px; height:8px; border-radius:50%; background:var(--warn-ink); flex-shrink:0; box-shadow:0 0 8px var(--warn-ink); }
   .ht-status.clear .dot { background:var(--acc); box-shadow:0 0 8px var(--glow); }
   .ht-nav { display:flex; align-items:center; gap:8px; margin-bottom:14px; }
@@ -277,7 +279,16 @@ export const css = `
     .r-meta { text-align:left; }
     .r-table { font-size:11px; }
   }
+  /* hidden full-width copy of the report, drawn into the PDF */
+  .pdf-stage { position:absolute; left:-10000px; top:0; width:760px; pointer-events:none; }
+  .pdf-stage .report { border:0; border-radius:0; padding:0; max-width:none; }
+  .pdf-stage .r-tiles { grid-template-columns:repeat(4, minmax(0,1fr)); }
+  .pdf-stage .r-head { flex-direction:row; }
+  .pdf-stage .r-meta { text-align:right; }
+  .pdf-stage .r-table { font-size:12px; }
+  .pdf-stage .r-wide { overflow:visible; }
   @media print {
+    .pdf-stage { display:none !important; }
     .ht-top, .ht-status, .no-print, .toast { display:none !important; }
     .ht, .ht.dark { background:#fff !important; color:#000; min-height:0; }
     .ht-main { padding:0 !important; max-width:none !important; }
@@ -318,6 +329,7 @@ export const css = `
   /* Repeat: quiet chip in card headers, list opens beneath */
   .repeat-btn { display:inline-flex; align-items:center; gap:5px; color:var(--mute); }
   .repeat-menu { min-width:230px; max-height:320px; overflow:auto; }
+  .repeat-search { position:sticky; top:-5px; z-index:1; display:block; width:100%; box-sizing:border-box; margin:-5px 0 4px; padding:9px 10px; border:0; border-bottom:1px solid var(--line2); border-radius:12px 12px 0 0; background:var(--card); color:var(--ink); font:inherit; font-size:16px; outline:none; }
   .repeat-menu button small { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   /* --- schedule fields --- */
   .daypick { display:flex; gap:4px; }

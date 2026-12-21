@@ -13,7 +13,7 @@ ideas not yet started. `HANDOFF.md` is the original brief.
 
 - One open test window at a time, across interventions and foods. Both the UI
   and the database enforce it.
-- No sleep tracking. No streaks, no red X's. Skipping is a valid answer, and
+- No streaks, no red X's. Skipping is a valid answer, and
   blank days are left out of insights.
 - Insights stay honest: say "not enough data" or "no clear difference", and
   never inflate a weak signal.
@@ -52,6 +52,7 @@ and confirm before anything irreversible.
 **Decisions we made**
 - Monochrome glowing grey/black/white accents, with the hand logo.
 - Supabase values come from the committed `.env.production`. Don't use Vercel's Supabase integration, and don't add empty Secret env vars in Vercel, because they override the file.
+- Sleep tracking was banned at first; the owner lifted that on Dec 20 2026 (they won't use it, others might).
 - The Index is the single place things are defined: Supplements, Medications, Treatments, Activities, Foods, Drinks. Each has schedules, and the Day view shows only what's scheduled that day.
 - Structured doses with split dosing. Food and drink quantities have +/−, and every entry can be edited.
 - Day ratings: energy, inflammation, mental clarity and stress, all stored as their own columns.

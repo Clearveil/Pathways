@@ -28,7 +28,8 @@ discussed), first as a web app, then possibly as an app-store app.
 1. **One open test window at a time**, across interventions and foods. The UI
    enforces it, and so does the database (trigger plus partial unique
    indexes). If a feature conflicts with this rule, the feature is wrong.
-2. **No sleep tracking.**
+2. ~~No sleep tracking.~~ Lifted by the owner on Dec 20 2026: they won't use
+   it themselves, but other people might, so it's allowed as an option.
 3. **Skipping is a valid answer, not a failure.** No red X's, no streaks.
    Skipped shows grey. Blank days are left out of insights. They don't count
    as misses.
@@ -67,6 +68,7 @@ discussed), first as a web app, then possibly as an app-store app.
 | `src/components/Week.jsx`, `Month.jsx` | Overviews; meal and workout plan import and remove (removing keeps past days) |
 | `src/components/Trends.jsx` | Combined chart with measure pills, range chips 3D–All plus Custom, test bands, start/stop/dose marks, grouped insights |
 | `src/components/Reports.jsx` + `src/lib/report.js` | Doctor report: build, save (immutable), print or PDF, CSV |
+| `src/lib/pdf.js` | Report PDF made on the device (iPhone home-screen apps can't print); phones get the share sheet. jsPDF and html2canvas load only when used |
 | `src/lib/insights.js` | Honest insight engine. Groups: Macro, Micro, No clear difference, Still collecting, Notes |
 | `src/lib/utils.js` | Dates, `migrate`, schedules, `testWindows`, `testStart`, `changesOf` |
 | `src/lib/dose.js` | Dose parsing, units, splitting into portions |
@@ -257,6 +259,31 @@ design and protected by RLS.
    before the Windows reinstall.
 
 ## 8. Ideas not started (each needs the owner's go-ahead)
+
+- **Revisions list (Dec 20 2026), agreed order:**
+  1. Quick fixes: smaller "no open test" banner, Repeat remembers all-time
+     (most recent first, with search), last dose change shown on Index
+     items, automatic sync retry, PDF that works on iPhone.
+  2. Logging: a **Symptoms** section of its own on the Day view, checked off
+     like supplements (yes/no, no severity), symptoms defined in the Index
+     plus one-offs, then a "did anything trigger this?" picker of that day's
+     items (kept as the person's suspicion, separate from the statistics).
+     Bowel movements (Bristol 1-7). Automatic logged-at times. Named
+     one-off workouts compared in insights. Optional diagnoses on the
+     profile (for the person's own record and reports only).
+  3. Insights: multi-day windows. Effects can take about a week to show and
+     to wear off (the owner's example: over-methylation from too much
+     methylfolate takes about a week to balance out). Dose change
+     before/after. Report findings split into "this period" and "overall",
+     limited to the report's dates.
+  4. Offline mode (also helps App Store review).
+  5. Then: food and supplement database with scanner, graph redesign,
+     "liquid glass" buttons (same shapes and fonts), then the intro/setup
+     walkthrough with fresh screenshots.
+  - Optional sleep quality rating is allowed now; tracker rings need the
+    native app (Apple Health has no web access).
+- **Decided against:** comparing diagnoses across people (privacy and legal
+  weight), and a files/test-results upload section.
 
 - **Push reminders for routine times.** Needs VAPID keys, a
   `push_subscriptions` table, pg_cron plus an Edge Function, and per-item

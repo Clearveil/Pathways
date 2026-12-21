@@ -66,20 +66,60 @@ function HealthTracker({ session, onDeleted }) {
   const dataRef = useRef(data);   // latest data for the resume listener
   dataRef.current = data;
 
+  // Changes that couldn't be saved earlier are kept on this device. Once the
+  // database answers, merge them back in and save them. Runs after every
+  // successful load, not just the first, so a retry that succeeds never
+  // hides them from the screen.
+  const claimed = useRef(false);
+  const recover = async (d) => {
+    if (LOCAL_ONLY || !d) return;
+    if (!claimed.current) { claimed.current = true; unsynced.claimOld(me, d, mergeData); }
+    const pend = unsynced.data(me);
+    if (pend) {
+      const merged = mergeData(d, migrate(pend));
+      setData(merged);
+      try { await store.saveAll(merged, me); unsynced.setData(me, null); setMsg("Recovered changes that hadn't saved"); setTimeout(() => setMsg(""), 2500); } catch (e) {}
+    }
+    // Dose changes that couldn't be saved: try again, and keep any that
+    // still fail on screen and on this device.
+    const pd = unsynced.doses(me);
+    if (pd.length) {
+      const left = [];
+      for (const r of pd) { try { await store.addDoseChange(r, me); } catch (e) { left.push(r); } }
+      unsynced.setDoses(me, left);
+      setData((x) => ({ ...x, doseChanges: withDoses(x.doseChanges, pd) }));
+    }
+  };
+
+  // If a sync fails, try again on its own: soon at first, then every 30
+  // seconds while the app is on screen. Coming back online or back into
+  // view also syncs, so nobody has to tap to get connected.
+  const retry = useRef({ n: 0, t: null });
+  const retryLater = () => {
+    clearTimeout(retry.current.t);
+    const wait = [2, 5, 10, 20, 30][Math.min(retry.current.n, 4)] * 1000;
+    retry.current.n += 1;
+    retry.current.t = setTimeout(() => { if (document.visibilityState === "visible") refresh(true); }, wait);
+  };
+
   // Pull the account's data from the database and replace what's on screen
   // if anything differs. Runs on open, when the app comes back to the
-  // foreground, and when the cloud icon is tapped.
+  // foreground or online, when the cloud icon is tapped, and on retries.
   const refresh = async (quiet = false) => {
-    if (pending.current > 0 || erasing.current) return;
+    if (erasing.current) return;
+    if (pending.current > 0) { if (retry.current.n) retryLater(); return; }
     setSyncing(true);
     try {
       const d = await store.load();
       if (d && JSON.stringify(d) !== JSON.stringify(dataRef.current)) setData(d);
       setStorageOk(true);
+      clearTimeout(retry.current.t); retry.current.n = 0;
+      setMsg((m) => /^(Couldn't sync|Not saved yet|Dose change kept)/.test(m) ? "" : m); // connected again: drop the old warning
       if (!quiet) { setMsg("Up to date"); setTimeout(() => setMsg(""), 1200); }
       setSyncing(false);
+      await recover(d);
       return d;
-    } catch (e) { console.error(e); setStorageOk(false); if (!quiet) setMsg(`Couldn't sync — ${e.message || "database unreachable"}`); }
+    } catch (e) { console.error(e); setStorageOk(false); if (!quiet) setMsg(`Couldn't sync — ${e.message || "database unreachable"}. Trying again on its own.`); retryLater(); }
     setSyncing(false);
     return null;
   };
@@ -87,25 +127,7 @@ function HealthTracker({ session, onDeleted }) {
   useEffect(() => {
     (async () => {
       try { if ((await store.pref("theme")) === "dark") setDark(true); } catch (e) {}
-      const d = await refresh(true);
-      if (!LOCAL_ONLY && d) {
-        unsynced.claimOld(me, d, mergeData);
-        const pend = unsynced.data(me);
-        if (pend) {
-          const merged = mergeData(d, migrate(pend));
-          setData(merged);
-          try { await store.saveAll(merged, me); unsynced.setData(me, null); setMsg("Recovered changes that hadn't saved"); setTimeout(() => setMsg(""), 2500); } catch (e) {}
-        }
-      }
-      // Dose changes that couldn't be saved last time: try again, and keep
-      // any that still fail on screen and on this device.
-      const pd = unsynced.doses(me);
-      if (!LOCAL_ONLY && d && pd.length) {
-        const left = [];
-        for (const r of pd) { try { await store.addDoseChange(r, me); } catch (e) { left.push(r); } }
-        unsynced.setDoses(me, left);
-        setData((x) => ({ ...x, doseChanges: withDoses(x.doseChanges, pd) }));
-      }
+      await refresh(true);
       try { const p = await store.profile(); if (p?.plan) setPlan(p.plan); setProfile(p || {}); } catch (e) {}
       setLoaded(true);
     })();
@@ -118,9 +140,17 @@ function HealthTracker({ session, onDeleted }) {
       last = Date.now();
       refresh(true);
     };
+    const onOnline = () => refresh(true);
+    const onShow = (e) => { if (e.persisted) refresh(true); }; // reopened from the browser's page cache
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", onVisible);
-    return () => { document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("focus", onVisible); };
+    window.addEventListener("online", onOnline);
+    window.addEventListener("pageshow", onShow);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("focus", onVisible);
+      window.removeEventListener("online", onOnline); window.removeEventListener("pageshow", onShow);
+      clearTimeout(retry.current.t);
+    };
   }, []);
 
   const save = async (next) => {
@@ -138,7 +168,8 @@ function HealthTracker({ session, onDeleted }) {
     } catch (e) {
       // Keep it on this device; it's merged back in and saved next time the app opens.
       if (!LOCAL_ONLY) { const { changes, ...rest } = next; unsynced.setData(me, rest); }
-      setStorageOk(false); setMsg(`Not saved yet — kept on this device and retried next time (${e.message || "database unreachable"})`);
+      setStorageOk(false); setMsg(`Not saved yet — kept on this device and saved once it reconnects (${e.message || "database unreachable"})`);
+      retryLater();
     }
     pending.current -= 1;
   };
@@ -152,7 +183,8 @@ function HealthTracker({ session, onDeleted }) {
     try { await store.addDoseChange(r, me); }
     catch (e) {
       unsynced.setDoses(me, withDoses(unsynced.doses(me), [r]));
-      setStorageOk(false); setMsg(`Dose change kept on this device and saved next time (${e.message || "database unreachable"})`);
+      setStorageOk(false); setMsg(`Dose change kept on this device and saved once it reconnects (${e.message || "database unreachable"})`);
+      retryLater();
     }
     pending.current -= 1;
   };
@@ -232,7 +264,7 @@ function HealthTracker({ session, onDeleted }) {
   if (!loaded) return <div className="ht" style={{ padding: 30, color: "#8C8C8C" }}>Opening Pathways…</div>;
 
   // Connection state, as text on desktop and as an icon on phones.
-  const statusText = syncing ? "Syncing…" : storageOk === false ? "Can't reach the database — changes won't save. Export before you leave." : LOCAL_ONLY ? "Browser-only mode" : "Connected";
+  const statusText = syncing ? "Syncing…" : storageOk === false ? "Can't reach the database — retrying. Changes are kept on this device." : LOCAL_ONLY ? "Browser-only mode" : "Connected";
   const StatusIcon = storageOk === false ? CloudOff : msg === "Saved" ? Check : LOCAL_ONLY ? Drive : CloudCheck;
 
   return (
@@ -281,7 +313,7 @@ function HealthTracker({ session, onDeleted }) {
         <div className={"ht-status" + (openWindow ? "" : " clear")}>
           {openWindow ? <Flask /> : <span className="dot" />}
           {openWindow ? <span>Testing <b>{openWindow.name}</b> — day {dayN}. Hold everything else steady until you call it.</span>
-                      : <span>No open test. You're at baseline — a clean starting point for one change.</span>}
+                      : <span className="status-line"><span className="desk-only">No open test. You're at baseline — a clean starting point for one change.</span><span className="mob-only">No open test — you're at baseline.</span></span>}
         </div>
         {view === "day" && <Day data={data} save={save} recordDoseChange={recordDoseChange} date={date} setDate={setDate} />}
         {view === "week" && <Week data={data} date={date} setDate={setDate} goDay={goDay} />}

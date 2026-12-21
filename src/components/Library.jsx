@@ -174,7 +174,14 @@ function Interventions({ kind, data, save, recordDoseChange, openWindow }) {
     else update(x.id, { end: "", start: x.start || today(), status: x.status === "discontinued" ? "baseline" : x.status });
   };
   const onCount = mine.filter(isOn).length;
-  const amountText = (x) => act ? ([x.doseNote, x.intensity].filter(Boolean).join(" · ") || "—") : TIME_UNITS.includes(x.doseUnit) ? (doseLabel(x) || "—") : (doseLabel(x) ? `${doseLabel(x)}${partsOf(x) > 1 ? ` · in ${partsOf(x)} doses` : ""}` : "—");
+  // When the dose was last changed, so it's visible without opening anything.
+  const changedText = (x) => {
+    const d = doseHistory(data, x.id).pop()?.date;
+    if (!d) return "";
+    const dt = new Date(d + "T12:00:00");
+    return ` · changed ${dt.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(dt.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) })}`;
+  };
+  const amountText = (x) => act ? ([x.doseNote, x.intensity].filter(Boolean).join(" · ") || "—") : TIME_UNITS.includes(x.doseUnit) ? (doseLabel(x) ? doseLabel(x) + changedText(x) : "—") : (doseLabel(x) ? `${doseLabel(x)}${partsOf(x) > 1 ? ` · in ${partsOf(x)} doses` : ""}${changedText(x)}` : "—");
   const onSwitch = (x) => <button className={"switch" + (isOn(x) ? " on" : "")} onClick={() => toggleOn(x)} title={isOn(x) ? "On the routine — switch off" : "Off the routine — switch on"} />;
   const statusSelect = (x) => <select value={x.status} onChange={(e) => update(x.id, { status: e.target.value })} className={`pill ${x.status}`}>{INT_STATUS.map((s) => <option key={s}>{s}</option>)}</select>;
   const endInput = (x) => <input type="date" value={x.end || ""} onChange={(e) => update(x.id, { end: e.target.value })} style={{ width: 118 }} />;
