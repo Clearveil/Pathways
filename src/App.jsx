@@ -82,6 +82,17 @@ function HealthTracker({ session, onDeleted }) {
   const synced = useRef(false);
   const [offlineAt, setOfflineAt] = useState(null);
   const [online, setOnline] = useState(typeof navigator === "undefined" ? true : navigator.onLine);
+  // A new version of the app has arrived while it was in use (see main.jsx).
+  const [updateReady, setUpdateReady] = useState(false);
+  useEffect(() => { const on = () => setUpdateReady(true); window.addEventListener("pathways:update-ready", on); return () => window.removeEventListener("pathways:update-ready", on); }, []);
+  // Let any save under way finish first, so nothing just typed is lost.
+  const applyUpdate = async () => {
+    try {
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      await new Promise((r) => setTimeout(r, 100));
+      await Promise.race([store.settled ? store.settled() : Promise.resolve(), new Promise((r) => setTimeout(r, 4000))]);
+    } finally { window.location.reload(); }
+  };
 
   const [deleting, setDeleting] = useState(false);            // "Delete my account" window
   const erasing = useRef(false);  // true while the account is being erased: hold all saves
@@ -378,6 +389,7 @@ function HealthTracker({ session, onDeleted }) {
           saving never pushes the content down and back up. */}
       <div className={"toast" + (msg ? " show" : "")} role="status" aria-live="polite">{msg}</div>
       <main className="ht-main">
+        {updateReady && <div className="ht-update" role="status"><span>A new version of Pathways is ready.</span><button type="button" className="btn sm" onClick={applyUpdate}>Update</button></div>}
         {isOffline && <div className="ht-offline" role="status"><CloudOff /><span>Offline{asOf ? <> · showing your log as of {asOf}</> : null}. Changes save on this phone and sync when you're back.</span></div>}
         <div className={"ht-status" + (openWindow ? "" : " clear")}>
           {openWindow ? <Flask /> : <span className="dot" />}

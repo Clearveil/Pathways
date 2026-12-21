@@ -27,6 +27,7 @@ export const css = `
   .ht-link:hover { background:var(--acc-soft); color:var(--acc-ink); }
   .ht-main { padding:16px 24px 60px; max-width:1040px; }
   .ht-status { display:flex; align-items:center; gap:10px; font-size:13px; padding:10px 14px; border-radius:12px; background:var(--warn-soft); color:var(--warn-ink); margin-bottom:18px; }
+  .ht-update { display:flex; align-items:center; justify-content:space-between; gap:10px; font-size:13px; padding:8px 8px 8px 14px; border-radius:14px; background:var(--card); border:1px solid var(--line); box-shadow:0 4px 16px var(--shadow); margin-bottom:8px; }
   .ht-offline { display:flex; align-items:center; gap:8px; font-size:12px; padding:7px 12px; border-radius:12px; border:1px dashed var(--line2); color:var(--ink2); margin-bottom:8px; }
   .ht-offline svg { width:15px; height:15px; flex-shrink:0; }
   .ht-status.clear { background:var(--acc-soft); color:var(--acc-ink); font-size:12px; padding:7px 12px; gap:8px; margin-bottom:12px; white-space:nowrap; }
