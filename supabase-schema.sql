@@ -740,3 +740,22 @@ end $$;
 
 create trigger t_log_symptoms after insert or update or delete on public.symptoms
   for each row execute function public.log_changes();
+
+-- ---------------------------------------------------------------------------
+-- Migration `delete_unused_symptoms` (2026-12-21).
+-- ---------------------------------------------------------------------------
+-- A symptom taken off the list can be deleted for good, but only if it was
+-- never ticked on any day: nothing in the history depends on it. Anything
+-- logged stays archived, so past days keep their meaning. The same rule
+-- foods follow.
+grant delete on public.symptoms to authenticated;
+create policy "symptoms: delete own unused" on public.symptoms for delete to authenticated
+  using (
+    (select auth.uid()) = user_id
+    and archived_at is not null
+    and not exists (
+      select 1 from public.entries e
+      where e.user_id = symptoms.user_id
+        and e.symptoms @> jsonb_build_array(jsonb_build_object('sid', symptoms.id))
+    )
+  );

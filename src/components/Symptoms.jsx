@@ -12,6 +12,8 @@ export function SymptomIndex({ data, save }) {
   const [form, setForm] = useState(null);       // null | { id, name }
   const [err, setErr] = useState("");
   const [confirm, setConfirm] = useState("");
+  const [showRemoved, setShowRemoved] = useState(false);
+  const [purging, setPurging] = useState("");   // id waiting for "yes, delete for good"
   const all = data.symptoms || [];
   const used = all.filter((s) => !s.archivedAt), removed = all.filter((s) => s.archivedAt);
   const full = used.length >= MAX_SYMPTOMS;
@@ -32,6 +34,9 @@ export function SymptomIndex({ data, save }) {
     }
     open(null);
   };
+  // Only a symptom never ticked on any day can go for good: nothing in the
+  // history depends on it. The database enforces the same rule.
+  const purge = (id) => { setPurging(""); save({ ...data, symptoms: all.filter((s) => s.id !== id) }); };
   const restore = (s) => {
     const bad = full ? `You have ${MAX_SYMPTOMS} already. Remove one first.` : symptomNameProblem(s.name, data, s.id);
     if (bad) return setErr(bad);
@@ -69,8 +74,15 @@ export function SymptomIndex({ data, save }) {
       )}
       {full && <p className="hint">That's all {MAX_SYMPTOMS}. Remove one to add another.</p>}
       {removed.length > 0 && <div className="archived">
-        <span className="hint">Removed, with their history kept</span>
-        <ul className="list">{removed.map((s) => <li key={s.id}><span className="muted" style={{ flex: 1 }}>{s.name}</span><button type="button" className="ht-link" onClick={() => restore(s)}>Add back</button></li>)}</ul>
+        <button type="button" className="ht-link" onClick={() => setShowRemoved(!showRemoved)} aria-expanded={showRemoved}>{showRemoved ? "Hide" : "Show"} removed ({removed.length})</button>
+        {showRemoved && <ul className="list">{removed.map((s) => <li key={s.id}>
+          <span style={{ flex: 1, color: "var(--mute)" }}>{s.name}{days(s.id) > 0 && <small className="muted"> · {days(s.id)} day{days(s.id) === 1 ? "" : "s"} logged</small>}</span>
+          {purging === s.id
+            ? <span className="confirm">Delete it for good? <button type="button" className="ht-link danger" onClick={() => purge(s.id)}>Yes, delete</button><button type="button" className="ht-link" onClick={() => setPurging("")}>Keep</button></span>
+            : <><button type="button" className="ht-link" onClick={() => restore(s)}>Add back</button>
+              {days(s.id) === 0 && <button type="button" className="ht-link" onClick={() => setPurging(s.id)} title="Never logged, so nothing is lost">Delete for good</button>}</>}
+        </li>)}</ul>}
+        {showRemoved && <p className="hint" style={{ margin: "4px 0 0" }}>Symptoms you logged stay in your history and reports. Only ones never logged can be deleted for good.</p>}
       </div>}
     </div>
   );
