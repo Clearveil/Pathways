@@ -104,17 +104,30 @@ export function buildReport(data, { from, to, title, email, diagnoses }) {
   });
   timeline.sort((a, b) => a.date.localeCompare(b.date));
 
-  // ---- findings: computed from everything logged up to the report's end date
-  const cards = buildInsights({ ...data, entries: data.entries.filter((e) => e.date <= to) });
+  // ---- findings: from this period, plus the two weeks before it so a
+  // change early in the period still has a baseline to compare against.
+  // "Now" is the report's end date, so an old period reads as it was then.
+  const lead = addDays(from, -14);
+  const cards = buildInsights({ ...data, entries: data.entries.filter((e) => e.date >= lead && e.date <= to) }, { asOf: to });
   const findings = cards.filter((c) => ["macro", "micro", "none"].includes(c.group)).map((c) => ({ group: c.group, title: c.title, body: c.body }));
+  // Everything up to the end date: test results (a test can start before
+  // the period) and a short all-time summary at the end of the report.
+  const allCards = buildInsights({ ...data, entries: data.entries.filter((e) => e.date <= to) }, { asOf: to });
+  const everE = data.entries.filter((e) => e.date <= to && e.energy != null);
+  const lifetime = everE.length ? {
+    since: everE[0].date, days: everE.length,
+    averages: REPORT_MEASURES.map((m) => { const v = everE.map((e) => e[m.key]).filter((x) => x != null); return v.length ? { label: m.label, avg: Math.round((v.reduce((s, x) => s + x, 0) / v.length) * 10) / 10 } : null; }).filter(Boolean),
+    clear: allCards.filter((c) => c.group === "macro").slice(0, 8).map((c) => c.title),
+    smaller: allCards.filter((c) => c.group === "micro").length,
+  } : null;
 
   // ---- tests that overlap the period, with their result card if there is one
   const tests = [];
   data.interventions.filter((i) => ["testing", "established", "discontinued"].includes(i.status) && i.start).forEach((i) => {
     const s = testStart(data, i), e = i.end || today();
-    if (s <= to && e >= from) tests.push({ name: i.name, kind: isActivity(i) ? "activity" : i.type, from: s, to: e, status: i.status, result: cards.find((c) => c.title.startsWith(i.name + " ("))?.body || null });
+    if (s <= to && e >= from) tests.push({ name: i.name, kind: isActivity(i) ? "activity" : i.type, from: s, to: e, status: i.status, result: allCards.find((c) => c.title.startsWith(i.name + " ("))?.body || null });
   });
-  testWindows(data).forEach((w) => { if (w.from <= to && w.to >= from) tests.push({ name: w.name, kind: w.kind, from: w.from, to: w.to, status: w.result, result: cards.find((c) => c.title.startsWith(w.name + " ("))?.body || null }); });
+  testWindows(data).forEach((w) => { if (w.from <= to && w.to >= from) tests.push({ name: w.name, kind: w.kind, from: w.from, to: w.to, status: w.result, result: allCards.find((c) => c.title.startsWith(w.name + " ("))?.body || null }); });
 
   // ---- routine during the period, with how often it was taken / done
   const routine = INT_TYPE.map((kind) => {
@@ -157,7 +170,7 @@ export function buildReport(data, { from, to, title, email, diagnoses }) {
     daysInRange: len, daysLogged: E.length, summary: bits.join(". ") + ".",
     measures, ownColumns: daysRated.filter((m) => m.own).map((m) => ({ key: m.key, label: m.label })), flares: flareDays.map((e) => ({ date: e.date, severity: e.severity || null, notes: (e.notes || "").trim() })),
     daily, timeline, tests, findings, routine, foods: tol("food"), drinks: tol("drink"),
-    doseChanges, offPlan, symptoms, bowel,
+    doseChanges, offPlan, symptoms, bowel, lifetime, findingsScope: "period",
     diagnoses: (diagnoses || []).filter(Boolean),
   };
 }

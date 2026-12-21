@@ -17,6 +17,7 @@
 
 import { CORE_MEASURES, ownMeasures, ratingOf } from "./measures.js";
 import { bristolGroup } from "./symptoms.js";
+import { exposuresOf, delayedEffects, symptomLeads } from "./delayed.js";
 import { today, addDays, mealsOn, workoutsOn, logged, adherence, usesStatus, scheduledOn, changesOf, testWindows, testStart, offPlanDoses, isActivity } from "./utils.js";
 
 export const NOISE = 0.5;  // under this, day-to-day noise
@@ -63,7 +64,9 @@ export function classify(c) {
   return n >= 5 ? "none" : "collecting";
 }
 
-export function buildInsights(data) {
+// asOf: the day to read "now" as (a report ending in the past uses its end date).
+export function buildInsights(data, { asOf } = {}) {
+  const T = asOf || today();
   const out = [];
   const E = data.entries.filter(logged);   // a day counts only once its ratings are filled in
   const n = E.length;
@@ -159,7 +162,7 @@ export function buildInsights(data) {
 
   // ---- Long-run and recent trends -------------------------------------------
   {
-    const t = today();
+    const t = T;
     const last30 = inRange(addDays(t, -29), t), prev30 = inRange(addDays(t, -59), addDays(t, -30));
     if (last30.length >= 14 && prev30.length >= 14) {
       const gi = gapInfo(last30, prev30), g = gi.g;
@@ -230,7 +233,7 @@ export function buildInsights(data) {
   // ---- Each tested intervention -------------------------------------------------
   data.interventions.filter((i) => i.start && ["testing", "established", "discontinued"].includes(i.status)).forEach((i) => {
     const start = testStart(data, i);
-    const end = i.end || today();
+    const end = i.end || T;
     const inside = inRange(start, end);
     const before = inRange(addDays(start, -14), addDays(start, -1));
     if (inside.length < 5) return card({ kind: "waiting", tone: "flat", title: i.name, body: `${inside.length} day${inside.length === 1 ? "" : "s"} of data inside this window. Five is the minimum before comparing; ten to fourteen is better.` });
@@ -253,30 +256,37 @@ export function buildInsights(data) {
       body: `${inside.length} days during vs the two weeks before: energy ${avg(inside).toFixed(1)} vs ${avg(before).toFixed(1)}.${infTxt(inside, before)} Flare days ${Math.round(flareRate(inside) * 100)}% vs ${Math.round(flareRate(before) * 100)}%.${w.result !== "ongoing" ? ` You marked it ${w.result}.` : ""} ${say(gi, "No sign it's costing you.", "Looks like it may not suit you.", "No clear difference while testing it.")}` });
   });
 
-  // ---- Every start and stop, not just tests ---------------------------------------
-  // Two weeks before a change vs two weeks after. A new medication or
-  // activity at baseline changes things too, so it gets judged the same way
-  // a test does. Anything else that changed inside those four weeks is
-  // named, and marks the result mixed: two changes at once can't be told
-  // apart, which is the whole reason for testing one thing at a time.
+  // ---- Every start, stop and dose change, not just tests ---------------------------
+  // A new medication or activity at baseline changes things too, so it gets
+  // judged the same way a test does. Things can take about a week to settle
+  // after a change, so the verdict compares weeks 2-3 after with the two
+  // weeks before, and the first week is shown on its own as the settling
+  // period. Anything else that changed from two weeks before to three weeks
+  // after is named, and marks the result mixed: two changes at once can't be
+  // told apart, which is the whole reason for testing one thing at a time.
   {
     const all = changesOf(data);
     all.forEach((ch) => {
       const items = ch.items.filter((x) => !(x.verb === "Started" && x.test));   // test windows have their own card
       if (!items.length) return;
       const before = inRange(addDays(ch.date, -14), addDays(ch.date, -1));
-      const after = inRange(ch.date, addDays(ch.date, 13));
+      const first = inRange(ch.date, addDays(ch.date, 6));
+      const settled = inRange(addDays(ch.date, 7), addDays(ch.date, 20));
       if (before.length < 5) return;   // started before you were logging: no baseline, nothing honest to say
       const what = items.map((x) => `${x.verb.toLowerCase()} ${x.name}`).join(", ");
       const title = items.length === 1 ? `${items[0].verb} ${items[0].name}` : `Changes on ${new Date(ch.date + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
-      const others = all.filter((o) => o.date !== ch.date && o.date >= addDays(ch.date, -14) && o.date <= addDays(ch.date, 13)).flatMap((o) => o.items.map((x) => `${x.verb.toLowerCase()} ${x.name}`));
+      const others = all.filter((o) => o.date !== ch.date && o.date >= addDays(ch.date, -14) && o.date <= addDays(ch.date, 20)).flatMap((o) => o.items.map((x) => `${x.verb.toLowerCase()} ${x.name}`));
       const tangled = items.length > 1 || others.length > 0;
       const why = items.filter((x) => x.reason).map((x) => items.length > 1 ? `${x.name}: ${x.reason}` : x.reason);
-      const note = (why.length ? ` Reason given: ${why.join("; ")}.` : "") + (items.length > 1 ? ` These happened on the same day (${what}), so their effects can't be separated.` : "") + (others.length ? ` Also within two weeks either side: ${others.join(", ")} — so this can't be read on its own.` : "");
-      if (after.length < 5) return card({ kind: "waiting", tone: "flat", title, body: `${after.length} day${after.length === 1 ? "" : "s"} logged since. Five is the minimum before comparing against the two weeks before.${note}` });
-      const gi = gapInfo(after, before), g = gi.g;
-      card({ kind: "compare", gi, mixed: tangled, effect: g, n: Math.min(before.length, after.length), span: 28, tone: tangled ? "flat" : toneOf(g), title,
-        body: `Two weeks after vs the two weeks before: energy ${avg(after).toFixed(1)} vs ${avg(before).toFixed(1)}.${infTxt(after, before)} Flare days ${Math.round(flareRate(after) * 100)}% vs ${Math.round(flareRate(before) * 100)}%.${note} ${say(gi, "Things improved after it.", "Things got worse after it.", "No clear difference either side of it.")}` });
+      const note = (why.length ? ` Reason given: ${why.join("; ")}.` : "") + (items.length > 1 ? ` These happened on the same day (${what}), so their effects can't be separated.` : "") + (others.length ? ` Also between two weeks before and three weeks after: ${others.join(", ")} — so this can't be read on its own.` : "");
+      const firstTxt = first.length >= 4 ? `First week after (settling): energy ${avg(first).toFixed(1)} vs ${avg(before).toFixed(1)} in the two weeks before.${infTxt(first, before)}` : "";
+      if (settled.length < 5) return card({ kind: "waiting", tone: "flat", title,
+        body: `${firstTxt ? firstTxt + " " : `${first.length} day${first.length === 1 ? "" : "s"} logged in the first week. `}Changes can take about a week to settle, so the verdict waits for weeks 2–3 after (${settled.length} of the 5 days needed are logged so far).${note}` });
+      const gi = gapInfo(settled, before), g = gi.g;
+      const gF = first.length >= 4 ? gapInfo(first, before) : null;
+      const turned = gF && Math.abs(gF.g) >= NOISE && Math.abs(g) >= NOISE && Math.sign(gF.g) !== Math.sign(g);
+      card({ kind: "compare", gi, mixed: tangled, effect: g, n: Math.min(before.length, settled.length), span: 35, tone: tangled ? "flat" : toneOf(g), title,
+        body: `Weeks 2–3 after vs the two weeks before: energy ${avg(settled).toFixed(1)} vs ${avg(before).toFixed(1)}.${infTxt(settled, before)} Flare days ${Math.round(flareRate(settled) * 100)}% vs ${Math.round(flareRate(before) * 100)}%.${firstTxt ? ` ${firstTxt}${turned ? " The first week went the other way before things settled." : ""}` : ""}${note} ${say(gi, "Things improved once it settled.", "Things got worse, even after the first week.", "No clear difference once it settled.")}` });
     });
   }
 
@@ -420,6 +430,31 @@ export function buildInsights(data) {
         body: `${(all.length / days.length).toFixed(1)} a day on average over ${days.length} logged days${none ? `, including ${none} day${none === 1 ? "" : "s"} with none` : ""}. Hard (types 1–2) on ${hard} day${hard === 1 ? "" : "s"}, loose (5–7) on ${loose}.` });
     }
   }
+
+  // ---- Effects that show up days later, and what comes before symptoms -------------
+  // See delayed.js for why the bar is high. Only what clears it gets a card;
+  // one note says what was checked, so the page never fills with maybes.
+  if (n >= 21) {
+    const expo = exposuresOf(data, E);
+    const dl = delayedEffects(data, E, [...CORE_MEASURES, ...own], expo);
+    const sl = symptomLeads(E, expo);
+    const bar = (looks, what) => `It cleared a deliberately high bar: it allows for the ${looks} ${what} checked alongside it, and for ${what === "comparisons" ? "ratings" : "symptoms"} running in streaks.`;
+    dl.found.forEach(({ top: t, others, split }) => {
+      const also = others.length ? ` Also: ${others.map((o) => `${o.m.label} ${o.va.toFixed(1)} vs ${o.vb.toFixed(1)} ${o.w.label}`).join("; ")}.` : "";
+      card({ kind: "compare", effect: t.g, n: Math.min(t.xs.length, t.ys.length), mixed: split, tone: split ? "flat" : toneOf(t.g), title: `${t.x.label}: ${t.w.label}`,
+        body: `${t.m.label} averaged ${t.va.toFixed(1)} on days ${t.w.within} ${t.x.phrase} (${t.A.length} days), vs ${t.vb.toFixed(1)} on days without ${t.x.without} ${t.w.clear} (${t.C.length} days).${also} ${split ? "Some ratings went one way and some the other, so it's mixed." : t.g > 0 ? "Better afterwards." : "Worse afterwards."} ${bar(dl.fam[t.x.family], "comparisons")} Still a pattern, not proof: whatever else tends to happen around ${t.x.phrase} can't be ruled out. A planned test is how to be sure.` });
+    });
+    sl.found.forEach((t) => {
+      const more = t.diff > 0, pct = (v) => Math.round(v * 100);
+      const linked = t.x.names.reduce((s, nm) => s + (t.s.links[nm.trim().toLowerCase()] || 0), 0);
+      card({ kind: "compare", effect: (more ? -1 : 1) * (Math.abs(t.diff) >= 0.4 ? CLEAR : NOISE), n: Math.min(t.a + t.b, t.c + t.d), tone: more ? "down" : "up",
+        title: `${t.s.name}: ${more ? "more" : "less"} often after ${t.x.label}`,
+        body: `${t.s.name} on ${t.a} of ${t.a + t.b} days with ${t.x.label.toLowerCase().startsWith("missing") || t.x.label.startsWith("More ") ? t.x.label.charAt(0).toLowerCase() + t.x.label.slice(1) : t.x.label} ${t.w.label} (${pct(t.r1)}%), vs ${t.c} of ${t.c + t.d} days without it ${t.w.clear} (${pct(t.r0)}%).${linked ? ` You linked them yourself ${linked} time${linked === 1 ? "" : "s"} too.` : ""} ${bar(sl.looks, "combinations")} A pattern, not proof.` });
+    });
+    const found = dl.found.length + sl.found.length;
+    if (dl.checked || sl.symptoms) card({ kind: "info", tone: "flat", title: "Delayed effects and symptom patterns",
+      body: `Checked ${dl.checked} thing${dl.checked === 1 ? "" : "s"} you take, eat, drink or do for effects showing up 2–7 days later${sl.symptoms ? `, and what tends to come before ${sl.symptoms} symptom${sl.symptoms === 1 ? "" : "s"}` : ""}: ${dl.looks + sl.looks} comparisons in all. ${found ? `${found} stood out, each with its own card.` : "Nothing stood out beyond what chance alone could produce."} The bar is high on purpose, so only strong, repeated patterns show up here.` });
+  } else if (n >= 7) card({ kind: "waiting", tone: "flat", title: "Delayed effects and symptom patterns", body: `Looking for effects that show up days later needs at least three weeks of rated days (${n} so far).` });
 
   // ---- Meal plan ---------------------------------------------------------------------------
   const withMeals = E.map((e) => ({ e, m: mealsOn(data, e, e.date) })).filter((x) => x.m);

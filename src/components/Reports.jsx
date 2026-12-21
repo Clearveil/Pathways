@@ -245,7 +245,7 @@ function ReportArticle({ c }) {
 
         <section className="r-section">
           <h2>What the data shows</h2>
-          <p className="r-note">Comparisons of days with and without something, or before and after a change. They show patterns in self-reported data, not causes or diagnoses.</p>
+          <p className="r-note">Comparisons of days with and without something, or before and after a change{c.findingsScope === "period" ? ", using days in this period (and the two weeks before it, as a baseline for changes early on)" : ""}. They show patterns in self-reported data, not causes or diagnoses.</p>
           {macro.length > 0 && <><h3>Clear patterns</h3>{macro.map((f, k) => <div key={k} className="r-finding"><b>{f.title}</b><p>{f.body}</p></div>)}</>}
           {micro.length > 0 && <><h3>Smaller patterns to watch</h3>{micro.map((f, k) => <div key={k} className="r-finding"><b>{f.title}</b><p>{f.body}</p></div>)}</>}
           {none.length > 0 && <><h3>Checked, no clear difference</h3><p className="r-list">{none.map((f) => f.title).join(" · ")}</p></>}
@@ -301,6 +301,13 @@ function ReportArticle({ c }) {
             <tbody><tr><td>Times</td>{c.bowel.types.map((n, k) => <td key={k}>{n}</td>)}</tr></tbody>
           </table>}
           <p className="r-note">Bristol stool chart: 1–2 hard, 3–4 typical, 5–7 loose. Days with nothing logged are left out.</p>
+        </section>}
+
+        {c.lifetime && <section className="r-section">
+          <h2>All-time summary</h2>
+          <p className="r-lifetime">Since {fmtDay(c.lifetime.since)}: {c.lifetime.days} day{c.lifetime.days === 1 ? "" : "s"} rated. Averages: {c.lifetime.averages.map((a) => `${a.label.toLowerCase()} ${a.avg}`).join(", ")}.{" "}
+            {c.lifetime.clear.length ? <>Clear patterns across everything logged: {c.lifetime.clear.join("; ")}.</> : "No clear patterns across everything logged yet."}
+            {c.lifetime.smaller ? ` ${c.lifetime.smaller} smaller one${c.lifetime.smaller === 1 ? "" : "s"} to watch.` : ""}</p>
         </section>}
 
         <section className="r-section r-appendix">

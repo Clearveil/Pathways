@@ -246,6 +246,7 @@ export const css = `
   .r-brand img { height:16px; }
   .r-meta { text-align:right; font-size:12px; }
   .r-head p.r-dx { color:var(--r-ink); margin-top:4px; }
+  .r-lifetime { margin:0; font-size:12px; }
   .r-section { margin:18px 0; break-inside:avoid; }
   .r-section h2 { font-size:14px; text-transform:uppercase; letter-spacing:.05em; margin:0 0 8px; padding-bottom:4px; border-bottom:1px solid var(--r-line); }
   .r-section h3 { font-size:13px; margin:12px 0 4px; }

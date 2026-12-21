@@ -73,6 +73,7 @@ discussed), first as a web app, then possibly as an app-store app.
 | `src/lib/utils.js` | Dates, `migrate`, schedules, `testWindows`, `testStart`, `changesOf` |
 | `src/lib/dose.js` | Dose parsing, units, splitting into portions |
 | `src/components/Symptoms.jsx`, `Bowel.jsx` + `src/lib/symptoms.js` | Symptom list (Index), Day checklist with "did anything set it off?" links (that day and the day before, kept as the person's guesses), bowel movements on the Bristol chart |
+| `src/lib/delayed.js` | Effects 2-7 days later and what comes before symptoms. Strict on purpose: the 5% false-alarm chance is split in advance (routine 2.5%, foods and drinks 1.5%, symptoms 1%), shared across every check, and widened for ratings running in streaks (exact for block-shaped groups, plus a 1.3 margin). Simulated on noise: 4-4.5% of logs show any card. Catches a 2-point week-long dip in about half of 4-month logs, three quarters of 6-month ones. A looser streak estimate caught more but gave 10% false alarms, so it was rejected |
 | `src/components/Diagnoses.jsx` | Optional diagnoses on the profile; each report asks whether to include them |
 | `src/components/Measures.jsx` + `src/lib/measures.js` | "Things you track": up to 10 ratings of a person's own, with names, direction, limits and line styles |
 | `src/lib/merge.js` | Newest-wins merge for backups and recovered saves |
@@ -100,6 +101,10 @@ discussed), first as a web app, then possibly as an app-store app.
   12. phone_in_one_place
   13. own_measures
   14. symptoms_bowel_diagnoses
+- **Insights timing:** starts, stops and dose changes are judged on weeks 2-3
+  after vs the two weeks before; the first week is shown as settling. Report
+  findings use the report's dates plus a two-week lead-in, read as of its end
+  date, with a short all-time summary at the end.
 - **Symptoms and bowel:** the list lives in `symptoms` (archive only, 40 max).
   Each day keeps its own copy in `entries.symptoms` (name, list id or null
   for a one-off, links), plus `entries.bowel` and `entries.bowel_none`. An
