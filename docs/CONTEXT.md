@@ -66,7 +66,7 @@ discussed), first as a web app, then possibly as an app-store app.
 | `src/components/Day.jsx` | Daily log: scales, flare, Food, Drinks, Activity, and Today's routine. Saves as you go |
 | `src/components/Library.jsx` | "Index" tab: Supplements, Medications, Treatments, Activities, Foods, Drinks. Remove archives an item and never deletes it |
 | `src/components/Week.jsx`, `Month.jsx` | Overviews; meal and workout plan import and remove (removing keeps past days) |
-| `src/components/Trends.jsx` | Combined chart with measure pills, range chips 3D–All plus Custom, test bands, start/stop/dose marks, grouped insights |
+| `src/components/Trends.jsx` | Measure bar (All + each measure, no scrollbar, edge chevrons), one-measure chart with 5-day average and daily dots, All-lines chart with toggles, small-charts layout, range dropdown, test bands and change marks, "What changed in this range", grouped insights. Design canvas: https://claude.ai/artifact/SbngYNawkmksaZ1k7eZtBt |
 | `src/components/Reports.jsx` + `src/lib/report.js` | Doctor report: build, save (immutable), print or PDF, CSV |
 | `src/lib/pdf.js` | Report PDF made on the device (iPhone home-screen apps can't print); phones get the share sheet. jsPDF and html2canvas load only when used |
 | `src/lib/insights.js` | Honest insight engine. Groups: Macro, Micro, No clear difference, Still collecting, Notes |

@@ -57,7 +57,7 @@ and confirm before anything irreversible.
 - Structured doses with split dosing. Food and drink quantities have +/−, and every entry can be edited.
 - Day ratings: energy, inflammation, mental clarity and stress, all stored as their own columns.
 - An activity's intensity sets the day's activity level automatically using the hardest activity done, not a sum. The app only raises it, and a manual choice stands.
-- Trends: one combined chart with small toggle pills under it (2×2 on phones), plus range chips (3D to All, 6M, Custom). A separate-charts view is optional.
+- Trends (redesigned Dec 21 2026, owner picked from a design canvas): one measure at a time by default, chosen from a sideways-scrolling bar with no scrollbar (chevrons at the edges) that also holds custom fields; "All" on that bar shows every line on one chart, each switchable; a layout switch shows small charts instead. Lines are 5-day averages with each day as a faint dot. "What changed in this range" sits under every layout. Range is a dropdown.
 - Insights compare test windows, taken vs missed, and 2-week before/after for any start or stop.
 - Data integrity: a database-level change log, archive instead of delete, and past plans are kept. Reports for doctors were built on top.
 - Signup has an optional phone field with a separate, unchecked-by-default marketing checkbox. Profiles are locked so users can't change their own plan.
