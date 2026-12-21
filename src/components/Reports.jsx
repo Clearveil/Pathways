@@ -5,6 +5,7 @@ import { buildReport, reportCSV, fmtDay } from "../lib/report.js";
 import { ownLine } from "../lib/measures.js";
 import { store } from "../lib/store.js";
 import { reportPDF, saveFile } from "../lib/pdf.js";
+import { offline } from "../lib/offline.js";
 
 // Reports: pick a date range, create a report, print it or save it as a PDF,
 // or download the spreadsheet. Every report created is kept under "Your
@@ -12,34 +13,42 @@ import { reportPDF, saveFile } from "../lib/pdf.js";
 
 const RANGES = [["1M", 30], ["3M", 91], ["6M", 182], ["1Y", 365], ["All", "all"], ["Custom", "custom"]];
 
-export default function Reports({ data, email, diagnoses = [], onBack }) {
+export default function Reports({ data, me, email, diagnoses = [], isOffline = false, onBack }) {
   const first = data.entries.map((e) => e.date).sort()[0] || today();
   const [range, setRange] = useState("3M");
   const [custom, setCustom] = useState({ from: addDays(today(), -29), to: today() });
   const [title, setTitle] = useState("");
-  const [list, setList] = useState(null);
+  // Starts from the copy on this phone (if any), so the list shows at once
+  // even with a slow or no connection; the fresh list replaces it.
+  const [list, setList] = useState(() => (me && offline.read(me)?.reports) || null);
   const [open, setOpen] = useState(null);     // report being viewed
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [withDx, setWithDx] = useState(true);
 
-  useEffect(() => { store.listReports().then(setList).catch((e) => { setList([]); setErr(e.message); }); }, []);
+  // Saved reports are kept with the offline copy, so they open with no signal.
+  useEffect(() => {
+    store.listReports().then((l) => { setList(l); if (me) offline.write(me, { reports: l }); })
+      .catch((e) => { const kept = me && offline.read(me)?.reports; if (kept) setList(kept); else { setList([]); setErr(e.message); } });
+  }, []);
 
   const days = RANGES.find(([k]) => k === range)?.[1];
   const to = range === "Custom" ? custom.to : today();
   const from = range === "Custom" ? custom.from : days === "all" ? first : addDays(to, -(days - 1));
   const loggedInRange = data.entries.filter((e) => e.energy != null && e.date >= from && e.date <= to).length;
 
+  const OFFLINE = "Creating a report needs a connection, so it can be kept safely. Saved reports still open offline.";
   const create = async () => {
+    if (isOffline) return setErr(OFFLINE);
     setErr(""); setBusy(true);
     try {
       const content = buildReport(data, { from, to, title: title.trim(), email, diagnoses: withDx ? diagnoses : [] });
       const r = { id: uid(), from, to, title: title.trim(), content, createdAt: new Date().toISOString() };
       await store.saveReport(r);
-      setList((l) => [r, ...(l || [])]);
+      setList((l) => { const next = [r, ...(l || [])]; if (me) offline.write(me, { reports: next }); return next; });
       setOpen(r);
       setTitle("");
-    } catch (e) { setErr(e.message || "Couldn't create the report."); }
+    } catch (e) { setErr(!navigator.onLine || /fetch|network|load failed/i.test(e.message || "") ? OFFLINE : e.message || "Couldn't create the report."); }
     setBusy(false);
   };
 

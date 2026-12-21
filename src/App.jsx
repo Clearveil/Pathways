@@ -4,6 +4,7 @@ import { today, EMPTY, migrate, uid, now } from "./lib/utils.js";
 import { store } from "./lib/store.js";
 import { mergeData } from "./lib/merge.js";
 import { unsynced } from "./lib/unsynced.js";
+import { offline, savedSignIn } from "./lib/offline.js";
 import { css } from "./styles.js";
 import Auth from "./components/Auth.jsx";
 import Day from "./components/Day.jsx";
@@ -29,9 +30,26 @@ export default function App() {
   useEffect(() => {
     if (LOCAL_ONLY) { setSession({ user: { id: "local", email: "browser-only mode" } }); return; }
     if (!supabase) return;
-    supabase.auth.getSession().then(({ data }) => setSession(data.session));
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, s) => setSession(s));
-    return () => sub.subscription.unsubscribe();
+    // With no signal, Supabase can't refresh an expired sign-in and reports
+    // none, though it hasn't signed anyone out. Then the sign-in saved in
+    // this browser says whose offline copy to show (see offline.js).
+    const noSignal = (error) => !navigator.onLine || error?.name === "AuthRetryableFetchError" || /fetch|network/i.test(error?.message || "");
+    // Supabase retries for a while before giving up on a bad connection, so
+    // after 3 seconds without an answer the app opens from the saved sign-in
+    // (if there is one) and takes the real one whenever it arrives.
+    const slow = setTimeout(() => { const s = savedSignIn(); if (s) setSession((cur) => (cur === undefined ? s : cur)); }, 3000);
+    supabase.auth.getSession().then(({ data, error }) => {
+      clearTimeout(slow);
+      setSession((cur) => data.session || (noSignal(error) && savedSignIn()) || (cur?.offline && noSignal(error) ? cur : null));
+    });
+    const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
+      if (!s && event === "INITIAL_SESSION") return;   // getSession above settles the first state
+      setSession(s);
+    });
+    // Back online after opening offline: swap in the real, refreshed sign-in.
+    const onOnline = () => supabase.auth.getSession().then(({ data }) => { if (data.session) setSession((cur) => (cur?.offline ? data.session : cur)); });
+    window.addEventListener("online", onOnline);
+    return () => { clearTimeout(slow); sub.subscription.unsubscribe(); window.removeEventListener("online", onOnline); };
   }, []);
   if (CONFIG_ERROR) return <div className="ht" style={{ padding: 30, maxWidth: 560, lineHeight: 1.5 }}><h2 style={{ marginTop: 0 }}>Pathways can't start</h2><p>{CONFIG_ERROR}</p></div>;
   if (session === undefined) return <div className="ht" style={{ padding: 30, color: "#8C8C8C" }}>Opening Pathways…</div>;
@@ -58,6 +76,12 @@ function HealthTracker({ session, onDeleted }) {
   const [dxOpen, setDxOpen] = useState(false);                 // "Your diagnoses" window
   const [planImport, setPlanImport] = useState(false);
   const [dataModal, setDataModal] = useState(false);
+  // Offline: `synced` turns true once the database has answered in this
+  // session. Until then, what's on screen is this device's offline copy
+  // (offlineAt says when it was last synced), and saves stay on the phone.
+  const synced = useRef(false);
+  const [offlineAt, setOfflineAt] = useState(null);
+  const [online, setOnline] = useState(typeof navigator === "undefined" ? true : navigator.onLine);
 
   const [deleting, setDeleting] = useState(false);            // "Delete my account" window
   const erasing = useRef(false);  // true while the account is being erased: hold all saves
@@ -115,13 +139,15 @@ function HealthTracker({ session, onDeleted }) {
       const d = await store.load();
       if (d && JSON.stringify(d) !== JSON.stringify(dataRef.current)) setData(d);
       setStorageOk(true);
+      synced.current = true; setOfflineAt(null);
       clearTimeout(retry.current.t); retry.current.n = 0;
       setMsg((m) => /^(Couldn't sync|Not saved yet|Dose change kept)/.test(m) ? "" : m); // connected again: drop the old warning
       if (!quiet) { setMsg("Up to date"); setTimeout(() => setMsg(""), 1200); }
       setSyncing(false);
       await recover(d);
+      if (!LOCAL_ONLY) offline.write(me, { data: dataRef.current, syncedAt: new Date().toISOString() });
       return d;
-    } catch (e) { console.error(e); setStorageOk(false); if (!quiet) setMsg(`Couldn't sync — ${e.message || "database unreachable"}. Trying again on its own.`); retryLater(); }
+    } catch (e) { console.error(e); setStorageOk(false); if (!quiet) setMsg(navigator.onLine ? `Couldn't sync — ${e.message || "database unreachable"}. Trying again on its own.` : "You're offline. Changes save on this phone and sync when you're back."); retryLater(); }
     setSyncing(false);
     return null;
   };
@@ -129,8 +155,24 @@ function HealthTracker({ session, onDeleted }) {
   useEffect(() => {
     (async () => {
       try { if ((await store.pref("theme")) === "dark") setDark(true); } catch (e) {}
-      await refresh(true);
-      try { const p = await store.profile(); if (p?.plan) setPlan(p.plan); setProfile(p || {}); } catch (e) {}
+      // A bad connection can take a long time to fail. After 4 seconds (or
+      // straight away when the sign-in already came from this phone), open
+      // from the copy on this phone; the sync carries on and takes over if
+      // it gets through.
+      const d = await Promise.race([refresh(true), new Promise((r) => setTimeout(() => r(null), session.offline ? 600 : 4000))]);
+      const copy = !LOCAL_ONLY && !synced.current && offline.read(me);
+      if (!d && copy?.data) {
+        // No connection: show the copy on this phone, with anything changed
+        // offline last time laid on top.
+        let base = migrate(copy.data);
+        const pend = unsynced.data(me);
+        if (pend) base = mergeData(base, migrate(pend));
+        setData(base); setOfflineAt(copy.syncedAt || "");
+      }
+      const useCopy = () => { if (copy?.profile) { setPlan(copy.profile.plan || "free"); setProfile(copy.profile); } };
+      if (copy?.data) { useCopy(); store.profile().then((p) => { if (p) { if (p.plan) setPlan(p.plan); setProfile(p); offline.write(me, { profile: p }); } }).catch(() => {}); }
+      else try { const p = await store.profile(); if (p?.plan) setPlan(p.plan); setProfile(p || {}); if (!LOCAL_ONLY && p) offline.write(me, { profile: p }); }
+      catch (e) { useCopy(); }
       setLoaded(true);
     })();
     // A home-screen app is often resumed, not reopened, so the first load
@@ -142,35 +184,55 @@ function HealthTracker({ session, onDeleted }) {
       last = Date.now();
       refresh(true);
     };
-    const onOnline = () => refresh(true);
+    const onOnline = () => { setOnline(true); refresh(true); };
+    const onOffline = () => setOnline(false);
     const onShow = (e) => { if (e.persisted) refresh(true); }; // reopened from the browser's page cache
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", onVisible);
     window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
     window.addEventListener("pageshow", onShow);
     return () => {
       document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("focus", onVisible);
-      window.removeEventListener("online", onOnline); window.removeEventListener("pageshow", onShow);
+      window.removeEventListener("online", onOnline); window.removeEventListener("offline", onOffline); window.removeEventListener("pageshow", onShow);
       clearTimeout(retry.current.t);
     };
   }, []);
 
+  const offlineMsg = "Saved on this phone. It syncs when you're back online.";
   const save = async (next) => {
     const prev = dataRef.current;
+    const holding = !LOCAL_ONLY && (!synced.current || !navigator.onLine);
+    // A removed day would come back when offline changes are merged in
+    // (merging never deletes), so removing one waits for a connection.
+    if (holding && next.entries.length < prev.entries.length) { setMsg("Removing a day needs a connection. Try again when you're back online."); setTimeout(() => setMsg(""), 3000); return; }
     setData(next);
     if (erasing.current) { missed.current = true; return; }
+    if (holding) {
+      // Not synced in this session yet: what's on screen is the offline
+      // copy, so nothing is pushed until the database has answered. Kept on
+      // the phone and merged in, newest change winning, once it does.
+      const { changes, ...rest } = next;
+      unsynced.setData(me, rest);
+      offline.write(me, { data: next });
+      setStorageOk(false); setMsg(offlineMsg); setTimeout(() => setMsg((m) => (m === offlineMsg ? "" : m)), 1600);
+      retryLater();
+      return;
+    }
     pending.current += 1;
     try {
       await store.saveAll(next, me);
       if (!LOCAL_ONLY) unsynced.setData(me, null);
       setStorageOk(true); setMsg("Saved"); setTimeout(() => setMsg(""), 1200);
+      if (!LOCAL_ONLY) offline.write(me, { data: next, syncedAt: new Date().toISOString() });
       if (next.interventions !== prev.interventions || next.foods !== prev.foods || next.measures !== prev.measures || next.symptoms !== prev.symptoms || next.entries.length < prev.entries.length) {
         store.loadChanges().then((changes) => setData((d) => ({ ...d, changes }))).catch(() => {});
       }
     } catch (e) {
       // Keep it on this device; it's merged back in and saved next time the app opens.
-      if (!LOCAL_ONLY) { const { changes, ...rest } = next; unsynced.setData(me, rest); }
-      setStorageOk(false); setMsg(`Not saved yet — kept on this device and saved once it reconnects (${e.message || "database unreachable"})`);
+      if (!LOCAL_ONLY) { const { changes, ...rest } = next; unsynced.setData(me, rest); offline.write(me, { data: next }); }
+      const noNet = !navigator.onLine || /fetch|network|load failed/i.test(e.message || "");
+      setStorageOk(false); setMsg(noNet ? "No connection right now. Saved on this phone; it syncs when you're back." : `Not saved yet — kept on this device and saved once it reconnects (${e.message || "database unreachable"})`);
       retryLater();
     }
     pending.current -= 1;
@@ -260,13 +322,16 @@ function HealthTracker({ session, onDeleted }) {
   const signOut = async () => {
     if (!supabase) return;
     await Promise.race([store.settled(), new Promise((r) => setTimeout(r, 4000))]);
+    offline.clearAll();
     supabase.auth.signOut();
   };
 
   if (!loaded) return <div className="ht" style={{ padding: 30, color: "#8C8C8C" }}>Opening Pathways…</div>;
 
   // Connection state, as text on desktop and as an icon on phones.
-  const statusText = syncing ? "Syncing…" : storageOk === false ? "Can't reach the database — retrying. Changes are kept on this device." : LOCAL_ONLY ? "Browser-only mode" : "Connected";
+  const isOffline = !LOCAL_ONLY && (!online || offlineAt != null);
+  const statusText = syncing ? "Syncing…" : isOffline ? "Offline — changes save on this phone" : storageOk === false ? "Can't reach the database — retrying. Changes are kept on this device." : LOCAL_ONLY ? "Browser-only mode" : "Connected";
+  const asOf = offlineAt ? new Date(offlineAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
   const StatusIcon = storageOk === false ? CloudOff : msg === "Saved" ? Check : LOCAL_ONLY ? Drive : CloudCheck;
 
   return (
@@ -313,6 +378,7 @@ function HealthTracker({ session, onDeleted }) {
           saving never pushes the content down and back up. */}
       <div className={"toast" + (msg ? " show" : "")} role="status" aria-live="polite">{msg}</div>
       <main className="ht-main">
+        {isOffline && <div className="ht-offline" role="status"><CloudOff /><span>Offline{asOf ? <> · showing your log as of {asOf}</> : null}. Changes save on this phone and sync when you're back.</span></div>}
         <div className={"ht-status" + (openWindow ? "" : " clear")}>
           {openWindow ? <Flask /> : <span className="dot" />}
           {openWindow ? <span>Testing <b>{openWindow.name}</b> — day {dayN}. Hold everything else steady until you call it.</span>
@@ -323,7 +389,7 @@ function HealthTracker({ session, onDeleted }) {
         {view === "month" && <Month data={data} save={save} date={date} setDate={setDate} goDay={goDay} />}
         {view === "library" && <Library data={data} save={save} recordDoseChange={recordDoseChange} openWindow={openWindow} />}
         {view === "trends" && <Trends data={data} dark={dark} />}
-        {view === "reports" && <Reports data={data} email={LOCAL_ONLY ? "" : session.user.email} diagnoses={profile.diagnoses || []} onBack={() => setView("day")} />}
+        {view === "reports" && <Reports data={data} me={LOCAL_ONLY ? "" : me} email={LOCAL_ONLY ? "" : session.user.email} diagnoses={profile.diagnoses || []} isOffline={isOffline} onBack={() => setView("day")} />}
       </main>
       <PlanImport data={data} save={save} open={planImport} onClose={() => setPlanImport(false)} onMessage={setMsg} />
       {dataModal && (
