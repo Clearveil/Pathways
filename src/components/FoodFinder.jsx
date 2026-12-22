@@ -1,7 +1,8 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import Modal from "./Modal.jsx";
 import { uid, now } from "../lib/utils.js";
-import { lookup, searchFoods } from "../lib/products.js";
+import { lookup, searchFoods, identify, foodName } from "../lib/products.js";
+import { store } from "../lib/store.js";
 import { NUTRIENTS, activeProducts, productByCode, fullName, gramsIn, looksOff, perServing, portionOfProduct, showAmount } from "../lib/nutrition.js";
 
 const Scanner = lazy(() => import("./Scanner.jsx"));   // only loaded when someone scans
@@ -22,10 +23,12 @@ export default function FoodFinder({ data, showCalories, onLog, onLogText, onClo
   const [p, setP] = useState(null);               // the product being logged (id "" until saved)
   const [missing, setMissing] = useState(null);   // { code, checked, supplement }
   const [results, setResults] = useState([]);
+  const [guess, setGuess] = useState(null);       // { name, brand, supplement }: what a barcode the databases don't have seems to be
+  const [note, setNote] = useState("");           // what's happening while it's looking
   const [err, setErr] = useState("");
   const pending = useRef([]);                     // codes on the thing just scanned that didn't lead anywhere
   const turn = useRef(0);                         // ignore answers that arrive after moving on
-  const go = (s) => { turn.current += 1; setErr(""); setStep(s); };
+  const go = (s) => { turn.current += 1; setErr(""); setNote(""); if (s === "home" || s === "scan") setGuess(null); setStep(s); };
   // A new scan is a new thing: codes from the last one must not stick to it.
   const scan = () => { pending.current = []; go("scan"); };
   useEffect(() => () => { turn.current = -1; }, []);
@@ -47,8 +50,27 @@ export default function FoodFinder({ data, showCalories, onLog, onLogText, onClo
     const r = await lookup(code, { food: true });
     if (t !== turn.current) return;
     if (r.product && r.product.kind === "food" && r.product.name) return choose(fromFound(r.product, [code]));
-    if (r.product?.kind !== "supplement") pending.current = [...new Set([...pending.current, code])];
-    setMissing({ code, checked: r.checked, supplement: r.product?.kind === "supplement" ? r.product : null }); setQ(""); go("missing");
+    const supplement = r.product?.kind === "supplement" ? r.product : null;
+    const none = (known) => { setMissing({ code, checked: r.checked, supplement }); setQ(known?.name || ""); go("missing"); };
+    if (supplement) return none();
+    pending.current = [...new Set([...pending.current, code])];
+    if (r.sources.every((s) => s.answer === "failed")) return none();   // most likely offline
+    // Not in the food databases: find out what it is, then look for it by
+    // name. A name is only a lead, so the person always picks the match.
+    setNote("Not in the food databases. Finding out what it is…");
+    let known = null;
+    try {
+      const x = await identify(code, await store.token());
+      if (t !== turn.current) return;
+      if (x.product?.name) return choose(fromFound(x.product, [code]));
+      if (x.item) known = { name: foodName(x.item), brand: x.item.brand, supplement: x.item.supplement };
+    } catch (e) { if (t !== turn.current) return; }
+    if (!known) return none();
+    setGuess(known); setNote(`It looks like ${known.name}. Looking for its nutrition…`);
+    const found = await searchFoods(`${known.brand} ${known.name}`).catch(() => null);
+    if (t !== turn.current) return;
+    if (!found?.length) { setGuess({ ...known, unsure: !found || !r.checked }); return none(known); }
+    setQ(known.name); setResults(found); go("results");
   };
   const onSticker = (code) => {
     const mine = productByCode(data, code);
@@ -62,7 +84,8 @@ export default function FoodFinder({ data, showCalories, onLog, onLogText, onClo
     try { const r = await searchFoods(q.trim()); if (t !== turn.current) return; setResults(r); go("results"); }
     catch (x) { if (t !== turn.current) return; go("home"); setErr(`Couldn't search: ${x.message}. You can still log it as typed.`); }
   };
-  const typeIn = () => { setP(blank(pending.current, q.trim())); go("form"); };
+  const typeIn = () => { setP({ ...blank(pending.current, q.trim()), brand: guess && q.trim() === guess.name ? guess.brand : "" }); go("form"); };
+  const isIt = guess && <>That barcode looks like <b>{guess.name}</b>{guess.brand && ` by ${guess.brand}`}</>;
 
   const searchBox = (auto) => (
     <form className="ff-search" onSubmit={search}>
@@ -70,7 +93,7 @@ export default function FoodFinder({ data, showCalories, onLog, onLogText, onClo
       <button type="submit" className="btn ghost sm" disabled={!term}>Search</button>
     </form>
   );
-  const TITLE = { home: "Add food", scan: "Scan a barcode", wait: "Looking it up", pick: "How much?", missing: missing?.supplement ? "That's a supplement" : missing?.checked ? "Not found" : "Couldn't check", results: "Pick the closest", form: p?.id || p?.source ? "Fix the details" : "Type it in" };
+  const TITLE = { home: "Add food", scan: "Scan a barcode", wait: "Looking it up", pick: "How much?", missing: missing?.supplement ? "That's a supplement" : guess ? (guess.unsure ? "Couldn't check" : "No nutrition found") : missing?.checked ? "Not found" : "Couldn't check", results: guess ? "Is it one of these?" : "Pick the closest", form: p?.id || p?.source ? "Fix the details" : "Type it in" };
 
   return (
     <Modal title={TITLE[step]} onClose={onClose}>
@@ -89,10 +112,11 @@ export default function FoodFinder({ data, showCalories, onLog, onLogText, onClo
         <button type="button" className="btn ghost sm" onClick={() => go("home")}>Search by name instead</button>
       </div>}
 
-      {step === "wait" && <div className="ff"><p className="hint" role="status">One moment…</p><button type="button" className="btn ghost sm" onClick={() => go("home")}>Cancel</button></div>}
+      {step === "wait" && <div className="ff"><p className="hint" role="status">{note || "One moment…"}</p><button type="button" className="btn ghost sm" onClick={() => go("home")}>Cancel</button></div>}
 
       {step === "missing" && <div className="ff">
         <p style={{ margin: 0 }}>{missing.supplement ? <><b>{fullName(missing.supplement)}</b> belongs in your Index under Supplements. Scanning straight into the Index is coming next.</>
+          : guess ? <>{isIt}, but {guess.unsure ? "the food search didn't answer. Try again in a bit, or type it in from the label" : "no database had its nutrition. Type it in from the label once and it'll be saved for next time"}.{guess.supplement && " If it's a supplement, it belongs in your Index."}</>
           : missing.checked ? "That barcode isn't in the food databases. Search for it by name, or type it in once and it'll be saved for next time."
             : "The food databases didn't answer, so it may still be there. Try again in a bit, or type it in."}</p>
         {!missing.supplement && searchBox(true)}
@@ -104,6 +128,7 @@ export default function FoodFinder({ data, showCalories, onLog, onLogText, onClo
       </div>}
 
       {step === "results" && <div className="ff">
+        {guess && <p style={{ margin: 0 }}>{isIt}. Pick it only if it's the same one, since flavors and sizes can differ. It'll be remembered for next time.{guess.supplement && " If it's a supplement, it belongs in your Index."}</p>}
         {searchBox(false)}
         {!results.length && <p className="hint" style={{ margin: 0 }}>Nothing found. Fewer words sometimes helps.</p>}
         {results.map((x, k) => <Row key={k} x={x} cals={showCalories} onClick={() => choose(fromFound(x, []))} />)}

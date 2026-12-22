@@ -31,7 +31,7 @@ export default defineConfig({
         // The bundle is ~850 KB; the default 2 MB cap is fine, stated here so it's visible.
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
         // Never intercept Supabase traffic. Data must always be live.
-        navigateFallbackDenylist: [/^\/rest\//, /^\/auth\//],
+        navigateFallbackDenylist: [/^\/rest\//, /^\/auth\//, /^\/api\//],
       },
     }),
   ],

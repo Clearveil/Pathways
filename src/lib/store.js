@@ -166,6 +166,8 @@ const supabaseStore = {
 
   // Resolves once every save already under way has finished or failed.
   settled() { return queue; },
+  // Proves to our own server helper (api/) that someone is signed in.
+  async token() { return (await supabase.auth.getSession()).data.session?.access_token || ""; },
 
   // Append-only history of Index changes and removed days, written by the
   // database. Oldest first.

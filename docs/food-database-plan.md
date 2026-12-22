@@ -85,17 +85,25 @@ database can look it up. The owner hit this with a supplement.
   correction to a product never rewrites past days.
 - Everything filled in from a database can be edited, and shows its source.
 
-## When a barcode isn't found (asked for Dec 21 2026, not built)
+## When a barcode isn't found (steps 1 and 2 built Dec 21 2026)
 
-Search for the product automatically, cheapest way first. All of it needs a
-small server function, so keys stay out of the app.
+The app looks further by itself, cheapest way first, through a small server
+function (`api/barcode.js`, runs on Vercel, signed-in people only).
 
-1. Ask USDA by barcode (free key).
-2. Turn the barcode into a name (UPCitemdb, free for 100 a day; it named 4 of
-   5 supplement barcodes tried), then search the databases by that name. The
-   person confirms the match before anything is saved.
-3. AI web search, last. Costs money each time (not measured yet) and needs a
-   paid Anthropic account. Show where the numbers came from.
+1. **USDA by barcode.** Built, but off until `FDC_API_KEY` is set in Vercel
+   (a free key from https://fdc.nal.usda.gov/api-key-signup).
+2. **Barcode to name, then a search by that name.** UPCitemdb gives the name:
+   free, 100 a day and 6 a minute for everyone together, and their limit is
+   per server address, so it can be used up by others. When it is, the person
+   just sees "not found" as before. If the app outgrows it, the paid plan was
+   $99 a month. The person picks the match; nothing is saved on a guess.
+3. **AI web search, last. Not built.** Costs money each time (not measured
+   yet) and needs a paid Anthropic account. Ask the owner first, and show
+   where the numbers came from.
+
+Name search: Open Food Facts only looks for words in the product's name, so
+"larabar carrot cake" used to find nothing. `searchFoods` now matches each
+word against the brand too, then falls back to the closest matches.
 
 ## Database changes (additive only)
 

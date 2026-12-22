@@ -2,7 +2,8 @@
 // all that's sent: no name, account or health data.
 //   NIH supplement labels   exact barcode match, supplements
 //   Open Food Facts         packaged food, volunteer-entered (ODbL: credit it)
-//   USDA FoodData Central   groceries the first two don't have
+//   USDA FoodData Central   groceries the first two don't have (through our
+//                           own server, see identify)
 // "Not found" and "couldn't check" are different answers and stay different.
 // A nutrient nobody listed is left out, never counted as zero.
 
@@ -33,10 +34,10 @@ export const gtin14 = (c) => String(c).replace(/\D/g, "").padStart(14, "0");
 const same = (a, b) => !!String(a || "").replace(/\D/g, "") && gtin14(a) === gtin14(b);
 
 // ---- asking ------------------------------------------------------------------
-async function ask(url, ms = 9000) {
+async function ask(url, ms = 9000, headers) {
   const stop = new AbortController(), t = setTimeout(() => stop.abort(), ms);
   try {
-    const r = await fetch(url, { signal: stop.signal });
+    const r = await fetch(url, { signal: stop.signal, ...(headers && { headers }) });
     if (r.status === 404) return null;
     if (!r.ok) throw new Error(r.status === 429 ? "asked too often, try again in a bit" : `answered ${r.status}`);
     return await r.json();
@@ -78,23 +79,63 @@ export async function fromOpenFoodFacts(code) {
   return p ? offShape(p, code) : null;
 }
 // Search by name. Run on a tap, never while typing: they allow 10 a minute.
+// Their search only looks at the product's name, so "larabar carrot cake"
+// finds nothing on its own: the brand is kept somewhere else, where only a
+// part-of-word match works, and capitals count. Each word may match either.
+const plain = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+const FILLER = new Set(["a", "an", "and", "or", "not", "to", "the", "of", "with", "in", "for", "by"]);
+export const searchWords = (q) => [...new Set((String(q || "").replace(/['’]/g, "").match(/[\p{L}\p{N}]+/gu) || []).map((w) => w.toLowerCase()).filter((w) => !FILLER.has(w)))].slice(0, 10);
+const either = (w) => (w.length < 4 ? w : `(${w} OR brands:*${w.slice(1)}* OR brands:*${w.slice(1).toUpperCase()}*)`);
 export async function searchFoods(q) {
-  const r = await ask(`https://search.openfoodfacts.org/search?q=${encodeURIComponent(q)}&langs=en&page_size=30&fields=${OFF_FIELDS}`);
+  const words = searchWords(q);
+  if (!words.length) return [];
+  const find = async (query, size) => ((await ask(`https://search.openfoodfacts.org/search?q=${encodeURIComponent(query)}&langs=en&page_size=${size}&fields=${OFF_FIELDS}`))?.hits || []).map((h) => offShape(h, cleanCode(h.code)));
+  let hits = await find(words.map(either).join(" AND "), 30);
+  // Nothing has every word: take whatever has most of them, best match first.
+  if (!hits.length && words.length > 1) {
+    const score = (x) => { const t = plain(`${x.brand} ${x.name}`); return words.filter((w) => t.includes(plain(w))).length; };
+    const enough = Math.max(1, Math.ceil(words.length / 2));
+    hits = (await find(words.map(either).join(" OR "), 100)).map((x) => [score(x), x]).filter(([s]) => s >= enough).sort((a, b) => b[0] - a[0]).map(([, x]) => x).slice(0, 12);
+  }
   const seen = new Set();
-  return (r?.hits || []).map((h) => offShape(h, cleanCode(h.code))).filter((x) => {
+  return hits.filter((x) => {
     const k = `${x.brand}|${x.name}`.toLowerCase();
     return x.name && !seen.has(k) && seen.add(k);
   }).sort((x, y) => (y.nutrients.calories != null) - (x.nutrients.calories != null)).slice(0, 12);
 }
 
+// Shop listings read "LARABAR, CARROT CAKE 1.6 OZ (Pack of 12)". This leaves
+// the food: "Carrot Cake".
+const SIZE = /\b\d+(?:[.,/]\d+)?\s*-?\s*(?:fl\.?\s*oz|oz|ounces?|grams?|g|kg|mg|lbs?|pounds?|ml|l|lit(?:er|re)s?|ct|count|packs?|pk|pieces?|pcs|bottles?|cans?|bags?|boxes|box|bars?|servings?)\b\.?/gi;
+export function foodName({ title, brand }) {
+  let s = tidy(title).replace(/\b(?:pack|case|box|set) of \d+\b/gi, " ").replace(SIZE, " ").replace(/\b(?:shelf[- ]stable|(?:family|value|party|king|snack) size)\b/gi, " ").replace(/\(\s*[-,]*\s*\)|\[\s*\]/g, " ");
+  if (brand && plain(s).startsWith(plain(brand)) && s.length > brand.length + 2) s = s.slice(brand.length);
+  s = tidy(s.replace(/\s+([,.;])/g, "$1").replace(/(?:\s*[,;|]\s*)+/g, ", ")).replace(/^[\s,.;:|–-]+|[\s,.;:|–-]+$/g, "");
+  if (s.length > 3 && s === s.toUpperCase()) s = s.toLowerCase().replace(/(^|[\s(-])\p{L}/gu, (m) => m.toUpperCase());
+  return s || tidy(title);
+}
+// Asks our own helper (api/barcode.js) about a barcode the databases didn't
+// know. { product } if USDA has it, { item: { title, brand } } if it's only
+// known by name, or nothing. Throws if it couldn't check.
+export async function identify(code, token) {
+  const r = await ask(`/api/barcode?code=${code}`, 15000, { authorization: `Bearer ${token}` });
+  return { product: r?.product || null, item: r?.item?.title ? r.item : null };
+}
+
 const USDA_IDS = { 1008: "calories", 1003: "protein", 1005: "carbs", 1004: "fat", 1079: "fiber", 2000: "sugar", 1235: "addedSugar", 1258: "satFat", 1257: "transFat", 1253: "cholesterolMg", 1093: "sodiumMg", 1092: "potassiumMg", 1087: "calciumMg", 1089: "ironMg", 1090: "magnesiumMg", 1095: "zincMg", 1162: "vitaminCMg", 1106: "vitaminAUg", 1114: "vitaminDUg", 1178: "b12Ug", 1177: "folateUg" };
+// "0.5 cup (130 g)": what they call a serving, and what it weighs.
+const usdaServing = (p) => {
+  const unit = /^(g|grm|gm)$/i.test(p.servingSizeUnit || "") ? "g" : /^(ml|mlt)$/i.test(p.servingSizeUnit || "") ? "ml" : "";
+  const size = p.servingSize > 0 && unit ? `${Math.round(p.servingSize * 10) / 10} ${unit}` : "", said = tidy(p.householdServingFullText);
+  return said && size && !/\d\s*(g|ml)\b/i.test(said) ? `${said} (${size})` : said || size;
+};
 export async function fromUsda(code, key) {
   const r = await ask(`https://api.nal.usda.gov/fdc/v1/foods/search?api_key=${encodeURIComponent(key)}&query=${gtin14(code)}&dataType=Branded&pageSize=5`);
   const p = (r?.foods || []).find((f) => same(f.gtinUpc, code));
   if (!p) return null;
   return {
     source: "USDA FoodData Central", link: `https://fdc.nal.usda.gov/food-details/${p.fdcId}/nutrients`, barcode: code, kind: "food",
-    name: tidy(p.description), brand: tidy(p.brandName || p.brandOwner), serving: tidy(p.householdServingFullText || (p.servingSize ? `${p.servingSize} ${p.servingSizeUnit || ""}` : "")), per: "100 g",
+    name: tidy(p.description), brand: tidy(p.brandName || p.brandOwner), serving: usdaServing(p), per: "100 g",
     nutrients: only(Object.fromEntries((p.foodNutrients || []).filter((x) => USDA_IDS[x.nutrientId]).map((x) => [USDA_IDS[x.nutrientId], num(x.value)]))),
     contents: [], ingredients: tidy(p.ingredients), allergens: [],
   };

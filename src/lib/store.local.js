@@ -15,6 +15,7 @@ export const localStore = {
   },
   async loadDoseChanges() { try { return JSON.parse(localStorage.getItem(`${KEY}:doseChanges`)) || []; } catch (e) { return []; } },
   async addDoseChange(r) { const all = await this.loadDoseChanges(); if (!all.some((x) => x.id === r.id)) localStorage.setItem(`${KEY}:doseChanges`, JSON.stringify([...all, r])); return true; },
+  async token() { return ""; },
   async saveAll(data) {
     localStorage.setItem(KEY, JSON.stringify(data));
     return true;
