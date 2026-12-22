@@ -1,0 +1,93 @@
+# Food and supplement database: the plan
+
+Agreed with the owner on Dec 21 2026. Built on the `food-database` branch.
+To undo all of it, see "Safe point" in `CONTEXT.md`, section 4.
+
+## The one rule: Simple stays exactly as it is
+
+Food tracking has two modes. Everyone starts in Simple, and existing
+accounts stay there until they choose otherwise.
+
+- **Simple:** today's Food card, unchanged. Type what you ate, Repeat, done.
+  No scan button, no nutrition, nothing new on screen.
+- **Detailed:** adds Scan, food search, saved meals and nutrition.
+
+Switching is one tap, in the Food section, and will be a question in the
+intro walkthrough. The choice is saved to the account. Switching never
+deletes anything: details logged in Detailed are hidden in Simple and come
+back on return. (Names are a suggestion; the owner can still change them.)
+
+## Decisions
+
+- **Nutrition is quiet.** One small line on the Food card, tap to open. No
+  goals, no "calories left", never "deficient".
+- **All three ways of eating:** scan packaged food, search plain foods, save
+  meals that are made often.
+- **Product not found:** type it in; only a name is required. Reading a
+  photo of the label with AI is wanted, but later (cost per photo, needs a
+  paid AI account).
+
+## Where the data comes from (tested Dec 21 2026)
+
+| Source | Used for | What the test showed |
+|---|---|---|
+| Open Food Facts | Packaged food | 5 of 6 groceries found, with ingredients. Volunteer-entered, so can be wrong or thin |
+| USDA FoodData Central | Plain foods, and groceries the first one misses | Barcodes must be padded to 14 digits. Needs a free key |
+| NIH supplement labels (DSLD) | Supplements | Barcode search is exact: 30 of 31 of its own labels found by barcode. Open Food Facts had 5 of those 31. Newest labels seen were from Sep 2025 |
+
+Small samples: enough to pick sources, not to promise coverage.
+
+- Open Food Facts allows 15 product lookups and 10 searches a minute, counted
+  per user when the phone asks directly. So no search-as-you-type there, and
+  lookups go straight from the phone.
+- The USDA key can't be put in the app, where anyone could copy it. USDA
+  lookups go through a small function on our own Supabase project.
+- Open Food Facts data is under the ODbL: credit it on screen, and don't
+  merge it with other sources into one shared public database. Each product
+  keeps its source, and each person's saved copy is private. Have the lawyer
+  check this along with the privacy policy.
+- **To confirm before building on it:** USDA and NIH terms and rate limits,
+  from their own pages.
+
+## Privacy
+
+- Barcodes are read on the phone. The camera picture never leaves it.
+- A lookup sends the barcode or search words, and like any web request the
+  source sees the phone's internet address. No name, account or health data.
+- The privacy policy draft needs a line about this before it goes live.
+
+## Honest numbers
+
+- Unknown is never counted as zero. Totals say what they cover ("from 3 of
+  5 foods").
+- The nutrition is stored with the entry when it's logged, so a later
+  correction to a product never rewrites past days.
+- Everything filled in from a database can be edited, and shows its source.
+
+## Database changes (additive only)
+
+- `products`: a person's own saved products (barcode, source, name, brand,
+  serving, nutrients, ingredients, allergens).
+- `saved_meals`: a name and its list of foods with amounts.
+- One new column on `profiles` for the food mode.
+- A logged food may carry a product link, an amount and its nutrition,
+  inside the existing `extras` list. Test that the tagged old version keeps
+  these when it edits a day.
+- Same protection as every other table: own rows only, included in Export
+  and in account deletion, works offline for products already saved.
+
+## Stages (each tested, then shown to the owner before the next)
+
+0. **Scanner test, before anything else.** iPhones have no built-in barcode
+   reader for web apps, so the app must bring its own (zxing-wasm). A bare
+   test page: scan, show the product, save nothing. If scanning is poor on
+   the owner's phone, stop and rethink before building on it.
+1. **Food scanning.** The Simple / Detailed switch, scan, look up, type in
+   what's missing, saved products.
+2. **Plain foods, saved meals, nutrition panel**, and nutrients in Trends.
+3. **Supplement scanning.** Fills in an Index item: name, amount per
+   serving, ingredients.
+4. **Ingredients in insights** ("worse in the week after foods with X").
+   Checks many more things at once, so it goes live only if simulated false
+   alarms stay near 5%, like the rest.
+5. **Later:** AI reading a label photo.
