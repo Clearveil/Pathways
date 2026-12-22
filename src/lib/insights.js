@@ -98,6 +98,11 @@ export function buildInsights(data, { asOf } = {}) {
     ((strs(a) != null && strs(b) != null) ? ` Stress ${strs(a).toFixed(1)} vs ${strs(b).toFixed(1)}.` : "") + ownTxt(a, b);
   const byDate = Object.fromEntries(E.map((e) => [e.date, e]));
   const nextDays = (arr) => arr.map((e) => byDate[addDays(e.date, 1)]).filter(Boolean);
+  // "Unplanned" food only means something on a day that had a meal plan.
+  // Without one, everything eaten is added by hand, and a day with no food
+  // written down is a day nobody logged food, not a day of eating well.
+  const hadPlan = (e) => !!mealsOn(data, e, e.date);
+  const P = E.filter(hadPlan);
   const prevDays = (arr) => arr.map((e) => byDate[addDays(e.date, -1)]).filter(Boolean);
   // Biggest gap across the four measures, signed so positive = better for
   // `a`, with the measure that produced it so the card can name it. One of
@@ -198,11 +203,12 @@ export function buildInsights(data, { asOf } = {}) {
           let maxGap = 0;
           const check = (a, b, text) => { if (a == null || b == null) return; const d = Math.abs(a - b); if (d >= 25) { bits.push(text(a, b)); maxGap = Math.max(maxGap, d); } };
           check(pct(fb, (e) => e.activity === "hard" || e.activity === "moderate"), pct(cb, (e) => e.activity === "hard" || e.activity === "moderate"), (a, b) => `moderate or hard activity the day before ${a}% of foggy days vs ${b}% of clear ones`);
-          check(pct(fb, (e) => (e.extras || []).length > 0), pct(cb, (e) => (e.extras || []).length > 0), (a, b) => `unplanned food the day before ${a}% vs ${b}%`);
+          const fp = fb.filter(hadPlan), cp = cb.filter(hadPlan), planned = fp.length >= 3 && cp.length >= 3;
+          if (planned) check(pct(fp, (e) => (e.extras || []).length > 0), pct(cp, (e) => (e.extras || []).length > 0), (a, b) => `unplanned food the day before ${a}% vs ${b}%`);
           check(pct(fb.filter((e) => e.stress != null), (e) => e.stress >= 7), pct(cb.filter((e) => e.stress != null), (e) => e.stress >= 7), (a, b) => `high stress (7+) the day before ${a}% vs ${b}%`);
           effect = maxGap >= 40 ? -CLEAR : maxGap >= 25 ? -NOISE : 0;
           tone = bits.length ? "down" : "flat";
-          body += bits.length ? ` The day before matters: ${bits.join("; ")}.` : " Nothing in the day before (activity, unplanned food, stress) separates foggy days from clear ones so far.";
+          body += bits.length ? ` The day before matters: ${bits.join("; ")}.` : ` Nothing in the day before (activity, ${planned ? "unplanned food, " : ""}stress) separates foggy days from clear ones so far.`;
         }
       } else if (foggy.length < 3) body += " Not enough foggy days to compare against — which is good news.";
       card({ kind: foggy.length >= 3 && clear.length >= 3 ? "compare" : "waiting", effect, n: nn, tone, title: "Mental clarity", body });
@@ -393,7 +399,7 @@ export function buildInsights(data, { asOf } = {}) {
   const collect = (pick) => { const by = {}; E.forEach((e) => (pick(e) || []).forEach((x) => { const k = x.trim().toLowerCase(); if (k) (by[k] ||= new Set()).add(e.date); })); return by; };
   withWithout("Drink", collect((e) => (e.drinks || []).map((d) => d.name)), 4);
   withWithout("Outside the routine", collect((e) => (e.routineExtras || []).map((x) => x.name)), 3, "Something taken only on bad days will look worse here for that reason alone — check the notes before reading it as cause.");
-  if (n >= 14) withWithout("Off-plan food", collect((e) => (e.extras || []).map((x) => x.items)), 3);
+  if (n >= 14) withWithout(P.length ? "Off-plan food" : "Food", collect((e) => (e.extras || []).map((x) => x.items)), 3);
   // Activities logged with + Add instead of from the Index (the gym on a
   // day it wasn't planned). Each name gets its own comparison.
   withWithout("One-off activity", collect((e) => (e.extraWorkouts || []).map((x) => x.workout)), 3, "With activity, the next day is usually the fairer test.");
@@ -471,13 +477,13 @@ export function buildInsights(data, { asOf } = {}) {
   }
 
   // ---- Unplanned food -> next day --------------------------------------------------------
-  const withExtras = E.filter((e) => (e.extras || []).length > 0);
-  if (withExtras.length >= 5 && n >= 14) {
-    const xa = nextDays(withExtras), ca = nextDays(E.filter((e) => !(e.extras || []).length));
+  const withExtras = P.filter((e) => (e.extras || []).length > 0);
+  if (withExtras.length >= 5 && P.length >= 14) {
+    const xa = nextDays(withExtras), ca = nextDays(P.filter((e) => !(e.extras || []).length));
     if (xa.length >= 4 && ca.length >= 4) {
       const gi = gapInfo(xa, ca), g = gi.g;
       card({ kind: "compare", gi, effect: g, n: Math.min(xa.length, ca.length), tone: toneOf(g), title: "Day after unplanned food",
-        body: `Energy averages ${avg(xa).toFixed(1)} the day after you logged something off-plan, vs ${avg(ca).toFixed(1)} after clean days.${infTxt(xa, ca)} ${say(gi, "Extras aren't hurting — if anything the opposite.", "Something in the extras costs you the next day. Read those entries side by side — the repeated ingredient is the suspect.", "No next-day pattern from unplanned food so far.")}` });
+        body: `Energy averages ${avg(xa).toFixed(1)} the day after you logged something off-plan, vs ${avg(ca).toFixed(1)} after days with nothing extra.${infTxt(xa, ca)} ${say(gi, "Extras aren't hurting — if anything the opposite.", "Something in the extras costs you the next day. Read those entries side by side — the repeated ingredient is the suspect.", "No next-day pattern from unplanned food so far.")}` });
     }
   }
 
