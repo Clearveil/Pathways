@@ -1,18 +1,8 @@
 // How what a person eats lines up with how they feel: their higher-sugar
 // days against their lower-sugar days, the same day and the day after.
 //
-// Many things are checked, so some will look meaningful by chance. The guard
-// here is a shuffle test. The ratings are cut into stretches of a few weeks
-// and put back in a random order, over and over, against the same food. That
-// keeps streaks (a flare lasting days) and nutrients that move together just
-// as they were, but breaks any real link between the two. A pattern gets a
-// card only if it beats the single most striking thing found in nearly all
-// of those shuffles, which covers every comparison at once. It also has to be
-// big enough to matter. Mostly this says "nothing stood out", and that's the
-// honest answer.
-//
-// (delayed.js uses a formula for streaks instead. Tested on simulated logs,
-// that formula raised false alarms here for people with long flares.)
+// Only what beats the shuffle test (shuffle.js) gets a card. Mostly this says
+// "nothing stood out", and that's the honest answer.
 //
 // "Higher" and "lower" are always this person's own days, never a
 // recommended amount. Pure functions only.
@@ -20,9 +10,10 @@ import { addDays } from "./utils.js";
 import { ratingOf } from "./measures.js";
 import { NUTRIENTS, cleanNutrients } from "./nutrition.js";
 import { ALPHA } from "./delayed.js";
+import { beatsLuck, dayNo } from "./shuffle.js";
 
 export const MIN_DAYS = 24;          // days with a usable total before a nutrient is looked at
-const MIN_SIDE = 8, NOISE = 0.5, SYM_MIN = 5, SHUFFLES = 1200, YEAR = 365;
+const MIN_SIDE = 8, NOISE = 0.5, SYM_MIN = 5, YEAR = 365;
 export const LAGS = [{ lag: 0, label: "the same day", after: "on" }, { lag: 1, label: "the next day", after: "the day after" }];
 
 // A day's total only counts if most of what was eaten lists that nutrient.
@@ -64,42 +55,6 @@ function together(a, b) {
   return aa && bb ? ab / Math.sqrt(aa * bb) : 0;
 }
 
-const dayNo = (d) => Math.round(Date.parse(d + "T12:00:00Z") / 864e5);
-// Fixed seed: the same log always gives the same answer.
-const dice = (a) => () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-// One shuffle of N days: start somewhere at random, cut into stretches, and
-// reorder them, each one sometimes run backwards.
-function shuffled(N, len, rnd, out) {
-  const start = Math.floor(rnd() * N), count = Math.max(2, Math.round(N / len)), order = [...Array(count).keys()];
-  for (let i = count - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
-  let k = 0;
-  order.forEach((b) => { const lo = Math.floor((b * N) / count), hi = Math.floor(((b + 1) * N) / count), back = rnd() < 0.5; for (let i = lo; i < hi; i++) out[k++] = (start + (back ? hi - 1 - (i - lo) : i)) % N; });
-}
-// For each comparison, the chance of anything at all this striking turning up
-// by luck. sides: [[high day numbers], [low day numbers]] per split.
-// outcomes: arrays with one value per day, NaN where there's none.
-function luck(N, sides, outcomes, list) {
-  const gapsFor = (idx, gaps) => {
-    let c = 0;
-    for (const { si, oi } of list) {
-      const [H, L] = sides[si], y = outcomes[oi];
-      let a = 0, na = 0, b = 0, nb = 0;
-      for (let i = 0; i < H.length; i++) { const v = y[idx[H[i]]]; if (v === v) { a += v; na++; } }
-      for (let i = 0; i < L.length; i++) { const v = y[idx[L[i]]]; if (v === v) { b += v; nb++; } }
-      gaps[c++] = na > 3 && nb > 3 ? a / na - b / nb : 0;
-    }
-  };
-  const M = list.length, len = Math.max(14, Math.ceil(N / 8)), rnd = dice(N * 31 + M), idx = new Int32Array(N);
-  const seen = Float64Array.from({ length: M }), all = [], sum = new Float64Array(M);
-  for (let i = 0; i < N; i++) idx[i] = i;
-  gapsFor(idx, seen);
-  for (let k = 0; k < SHUFFLES; k++) { shuffled(N, len, rnd, idx); const g = new Float64Array(M); gapsFor(idx, g); all.push(g); for (let c = 0; c < M; c++) sum[c] += g[c] * g[c]; }
-  // Each gap is judged against how much it usually moves under shuffling.
-  const sd = Array.from(sum, (x) => Math.sqrt(x / SHUFFLES) || Infinity);
-  const top = all.map((g) => { let m = 0; for (let c = 0; c < M; c++) { const z = Math.abs(g[c]) / sd[c]; if (z > m) m = z; } return m; }).sort((a, b) => a - b);
-  return Array.from(seen, (g, c) => { const z = Math.abs(g) / sd[c]; let lo = 0, hi = top.length; while (lo < hi) { const m = (lo + hi) >> 1; if (top[m] < z) lo = m + 1; else hi = m; } return (1 + top.length - lo) / (1 + top.length); });
-}
-
 const avg = (v) => v.reduce((s, x) => s + x, 0) / v.length;
 const norm = (s) => String(s || "").trim().toLowerCase();
 
@@ -117,8 +72,8 @@ export function nutrientEffects(data, rated, measures, { calories = false } = {}
   const often = [...syms.values()].filter((s) => s.dates.size >= SYM_MIN);
 
   const d0 = E.length ? dayNo(E[0].date) : 0, N = E.length ? dayNo(last) - d0 + 1 : 0;
-  const outcomes = [...measures.map((m) => [m, (e) => ratingOf(e, m.key) ?? NaN]), ...often.map((s) => [s, (e) => (s.dates.has(e.date) ? 1 : 0)])]
-    .map(([, f]) => { const y = new Float64Array(N).fill(NaN); E.forEach((e) => { y[dayNo(e.date) - d0] = f(e); }); return y; });
+  const outcomes = [...measures.map((m) => [NOISE, (e) => ratingOf(e, m.key) ?? NaN]), ...often.map((s) => [0.25, (e) => (s.dates.has(e.date) ? 1 : 0)])]
+    .map(([min, f]) => { const y = new Float64Array(N).fill(NaN); E.forEach((e) => { y[dayNo(e.date) - d0] = f(e); }); return { y, min }; });
   const sides = [], list = [], tries = [];
   split.forEach(({ n, t }) => LAGS.forEach((w) => {
     const sideOf = (e) => t.side.get(addDays(e.date, -w.lag));
@@ -139,10 +94,9 @@ export function nutrientEffects(data, rated, measures, { calories = false } = {}
       if (a + c >= SYM_MIN) { tries.push({ ...base, s, a, c, va: a / A.length, vb: c / C.length, g: c / C.length - a / A.length }); list.push({ si, oi: measures.length + k }); }
     });
   }));
-  // Nothing big enough to matter: no need to shuffle.
   const big = (t) => (t.s ? Math.abs(t.g) >= 0.25 && Math.max(t.a, t.c) >= 3 : Math.abs(t.g) >= NOISE);
-  const p = tries.some(big) ? luck(N, sides, outcomes, list) : [];
-  const real = tries.filter((t, k) => big(t) && p[k] <= ALPHA.nutrition * 0.6);   // 0.6: a margin, since cutting a log into stretches loosens it a little
+  const ok = beatsLuck(N, sides, outcomes, list, ALPHA.nutrition);
+  const real = tries.filter((t, k) => ok[k] && big(t));
 
   // One card per nutrient, strongest first (a symptom gap of 25 points counts
   // like half a rating point). Nutrients that rise and fall together can't be

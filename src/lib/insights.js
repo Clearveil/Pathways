@@ -388,21 +388,20 @@ export function buildInsights(data, { asOf, nutrition } = {}) {
     card({ kind: "waiting", tone: "flat", title: `${i.name} — done vs skipped`, body: `${head} Not enough of both to compare yet — this fills in as you go.` });
   });
 
-  // ---- With vs without: drinks, one-offs, repeated off-plan foods ------------------------
-  // One card per item so each lands in its own group.
+  // ---- With vs without: one-offs ---------------------------------------------------------
+  // One card per item so each lands in its own group. Foods and drinks aren't
+  // here: people log dozens, and a card each would mostly be chance. They're
+  // compared further down, where only a real pattern gets a card.
   const withWithout = (label, by, min, note) => Object.entries(by).forEach(([k, set]) => {
     const withX = E.filter((e) => set.has(e.date)), without = E.filter((e) => !set.has(e.date));
     if (withX.length < min || without.length < 4) return;
     const wa = nextDays(withX), oa = nextDays(without);
     const gi = pickGap(gapInfo(withX, without), wa.length >= 3 && oa.length >= 3 ? gapInfo(wa, oa) : null), g = gi.g, next = gi.nextI;
-    const flag = data.foods.some((fd) => fd.status === "not tolerated" && k.includes(fd.name.toLowerCase()));
-    card({ kind: "compare", gi, mixed: gi.mixed, effect: g, n: Math.min(withX.length, without.length), tone: flag ? "down" : gi.mixed ? "flat" : toneOf(g), title: `${label}: ${k}`,
-      body: `${withX.length} days with it. Energy ${avg(withX).toFixed(1)} vs ${avg(without).toFixed(1)} without${next != null ? `; the next day ${avg(wa).toFixed(1)} vs ${avg(oa).toFixed(1)}` : ""}.${infTxt(withX, without)}${flag ? " Includes something marked not tolerated in your Index." : ""} ${say(gi, "Looks better with it.", "Looks worse with it.", "No clear difference.")}${note ? " " + note : ""}` });
+    card({ kind: "compare", gi, mixed: gi.mixed, effect: g, n: Math.min(withX.length, without.length), tone: gi.mixed ? "flat" : toneOf(g), title: `${label}: ${k}`,
+      body: `${withX.length} days with it. Energy ${avg(withX).toFixed(1)} vs ${avg(without).toFixed(1)} without${next != null ? `; the next day ${avg(wa).toFixed(1)} vs ${avg(oa).toFixed(1)}` : ""}.${infTxt(withX, without)} ${say(gi, "Looks better with it.", "Looks worse with it.", "No clear difference.")}${note ? " " + note : ""}` });
   });
   const collect = (pick) => { const by = {}; E.forEach((e) => (pick(e) || []).forEach((x) => { const k = x.trim().toLowerCase(); if (k) (by[k] ||= new Set()).add(e.date); })); return by; };
-  withWithout("Drink", collect((e) => (e.drinks || []).map((d) => d.name)), 4);
   withWithout("Outside the routine", collect((e) => (e.routineExtras || []).map((x) => x.name)), 3, "Something taken only on bad days will look worse here for that reason alone — check the notes before reading it as cause.");
-  if (n >= 14) withWithout(P.length ? "Off-plan food" : "Food", collect((e) => (e.extras || []).map((x) => x.items)), 3);
   // Activities logged with + Add instead of from the Index (the gym on a
   // day it wasn't planned). Each name gets its own comparison.
   withWithout("One-off activity", collect((e) => (e.extraWorkouts || []).map((x) => x.workout)), 3, "With activity, the next day is usually the fairer test.");
@@ -450,9 +449,11 @@ export function buildInsights(data, { asOf, nutrition } = {}) {
     const sl = symptomLeads(E, expo);
     const bar = (looks, what) => `It cleared a deliberately high bar: it allows for the ${looks} ${what} checked alongside it, and for ${what === "comparisons" ? "ratings" : "symptoms"} running in streaks.`;
     dl.found.forEach(({ top: t, others, split }) => {
+      const it = t.x.label, flag = t.x.family === "food" && data.foods.some((fd) => fd.status === "not tolerated" && fd.name.trim() && it.toLowerCase().includes(fd.name.trim().toLowerCase()));
+      const sides = !t.w.near ? null : t.w.lo ? [`the day after you had ${it}`, "the day after you didn't"] : [`on days you had ${it}`, "on days you didn't"];
       const also = others.length ? ` Also: ${others.map((o) => `${o.m.label} ${o.va.toFixed(1)} vs ${o.vb.toFixed(1)} ${o.w.label}`).join("; ")}.` : "";
       card({ kind: "compare", effect: t.g, n: Math.min(t.xs.length, t.ys.length), mixed: split, tone: split ? "flat" : toneOf(t.g), title: `${t.x.label}: ${t.w.label}`,
-        body: `${t.m.label} averaged ${t.va.toFixed(1)} on days ${t.w.within} ${t.x.phrase} (${t.A.length} days), vs ${t.vb.toFixed(1)} on days without ${t.x.without} ${t.w.clear} (${t.C.length} days).${also} ${split ? "Some ratings went one way and some the other, so it's mixed." : t.g > 0 ? "Better afterwards." : "Worse afterwards."} ${bar(dl.fam[t.x.family], "comparisons")} Still a pattern, not proof: whatever else tends to happen around ${t.x.phrase} can't be ruled out. A planned test is how to be sure.` });
+        body: `${t.m.label} averaged ${t.va.toFixed(1)} ${sides ? sides[0] : `on days ${t.w.within} ${t.x.phrase}`} (${t.A.length} days), vs ${t.vb.toFixed(1)} ${sides ? sides[1] : `on days without ${t.x.without} ${t.w.clear}`} (${t.C.length} days).${also}${flag ? " It's marked not tolerated in your Index." : ""} ${split ? "Some ratings went one way and some the other, so it's mixed." : t.g > 0 ? (sides ? "Better with it." : "Better afterwards.") : sides ? "Worse with it." : "Worse afterwards."}${t.w.near && !t.w.lo ? " On the same day it can also run the other way: how you feel can change what you have." : ""} ${bar(dl.fam[t.x.family], "comparisons")} Still a pattern, not proof: whatever else tends to happen around ${t.x.phrase} can't be ruled out. A planned test is how to be sure.` });
     });
     sl.found.forEach((t) => {
       const more = t.diff > 0, pct = (v) => Math.round(v * 100);
@@ -471,9 +472,11 @@ export function buildInsights(data, { asOf, nutrition } = {}) {
     if (nu) card(nu.looks ? { kind: "info", tone: "flat", title: "Nutrition and how you feel",
       body: `Compared your higher and lower days for ${nu.checked.length} nutrient${nu.checked.length === 1 ? "" : "s"} (${nu.checked.map((x) => x.label.replace(/^(?!Vitamin)./, (c) => c.toLowerCase())).join(", ")}) with your ratings and symptoms, the same day and the next: ${nu.looks} comparisons. ${nu.found.length ? `${nu.found.length} stood out, ${nu.found.length === 1 ? "with" : "each with"} its own card.` : "Nothing stood out beyond what chance alone could produce."} Only days where most of your food had nutrition count, and supplements aren't included.` }
       : { kind: "waiting", tone: "flat", title: "Nutrition and how you feel", body: `Comparing what you eat with how you feel needs at least ${MIN_DAYS} days where most of your food has nutrition (${nu.usable} so far), with some higher and some lower days among them.` });
+    const ate = [...dl.foods, ...dl.drinks], stood = dl.found.filter((f) => f.top.x.family === "food").length, many = (k, w) => `${k} ${w}${k === 1 ? "" : "s"}`;
+    if (ate.length) card({ kind: "info", tone: "flat", title: "Foods and drinks", body: `Compared ${[dl.foods.length && many(dl.foods.length, "food"), dl.drinks.length && many(dl.drinks.length, "drink")].filter(Boolean).join(" and ")} you have often enough (${ate.slice(0, 8).map((x) => x.label).join(", ")}${ate.length > 8 ? ` and ${ate.length - 8} more` : ""}) with your ratings the same day, the next day and up to a week later. ${stood ? `${stood} stood out, ${stood === 1 ? "with" : "each with"} its own card.` : "Nothing stood out beyond what chance alone could produce."} That doesn't clear a food completely: a small effect can hide in ordinary ups and downs. A planned test gives a clearer answer.` });
     const found = dl.found.length + sl.found.length;
     if (dl.checked || sl.symptoms) card({ kind: "info", tone: "flat", title: "Delayed effects and symptom patterns",
-      body: `Checked ${dl.checked} thing${dl.checked === 1 ? "" : "s"} you take, eat, drink or do for effects showing up 2–7 days later${sl.symptoms ? `, and what tends to come before ${sl.symptoms} symptom${sl.symptoms === 1 ? "" : "s"}` : ""}: ${dl.looks + sl.looks} comparisons in all. ${found ? `${found} stood out, each with its own card.` : "Nothing stood out beyond what chance alone could produce."} The bar is high on purpose, so only strong, repeated patterns show up here.` });
+      body: `Checked ${dl.checked} thing${dl.checked === 1 ? "" : "s"} you take, eat, drink or do for effects showing up 2–7 days later${dl.foods.length + dl.drinks.length ? " (foods and drinks sooner too)" : ""}${sl.symptoms ? `, and what tends to come before ${sl.symptoms} symptom${sl.symptoms === 1 ? "" : "s"}` : ""}: ${dl.looks + sl.looks} comparisons in all. ${found ? `${found} stood out, each with its own card.` : "Nothing stood out beyond what chance alone could produce."} The bar is high on purpose, so only strong, repeated patterns show up here.` });
   } else if (n >= 7) card({ kind: "waiting", tone: "flat", title: "Delayed effects and symptom patterns", body: `Looking for effects that show up days later needs at least three weeks of rated days (${n} so far).` });
   if (nutrition && n >= 7 && n < 21) card({ kind: "waiting", tone: "flat", title: "Nutrition and how you feel", body: `Comparing what you eat with how you feel needs at least ${MIN_DAYS} days where most of your food has nutrition.` });
 
