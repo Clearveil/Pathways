@@ -30,6 +30,13 @@ function shuffled(N, len, rnd, out) {
   order.forEach((b) => { const lo = Math.floor((b * N) / count), hi = Math.floor(((b + 1) * N) / count), back = rnd() < 0.5; for (let i = lo; i < hi; i++) out[k++] = (start + (back ? hi - 1 - (i - lo) : i)) % N; });
 }
 
+// For the days of the week, moving whole stretches could leave a weekly rhythm
+// standing. Instead each week keeps its own ratings, turned round by a random
+// number of days, so no weekday lines up with itself from week to week.
+function turned(N, rnd, out) {
+  for (let w = 0; w < N; w += 7) { const len = Math.min(7, N - w), by = Math.floor(rnd() * len); for (let i = 0; i < len; i++) out[w + i] = w + ((i + by) % len); }
+}
+
 // Takes out a slow drift across the whole log. Someone gradually getting
 // better while their diet gradually changes would otherwise look like proof.
 function level(y) {
@@ -45,7 +52,8 @@ function level(y) {
 //             smallest gap that matters }
 //   list      { si, oi }: which side is compared on which outcome
 //   alpha     the chance of any false claim at all, across the whole list
-export function beatsLuck(N, sides, outcomes, list, alpha) {
+//   weekly    comparing days of the week, so shuffle within each week
+export function beatsLuck(N, sides, outcomes, list, alpha, weekly = false) {
   const M = list.length, bar = alpha * MARGIN;
   if (!M || N < 14) return list.map(() => false);
   const ys = outcomes.map((o) => level(o.y)), val = ys.map((y) => y.map((v) => (v === v ? v : 0))), has = ys.map((y) => y.map((v) => (v === v ? 1 : 0)));
@@ -65,7 +73,7 @@ export function beatsLuck(N, sides, outcomes, list, alpha) {
   const seen = gapsFor(new Float64Array(M)), min = list.map((l) => outcomes[l.oi].min);
   if (!seen.some((g, c) => Math.abs(g) >= min[c])) return list.map(() => false);   // nothing big enough to matter
   const rnd = dice(N * 31 + M), len = Math.max(14, Math.ceil(N / 8));
-  const next = () => { shuffled(N, len, rnd, idx); return gapsFor(new Float64Array(M)); };
+  const next = () => { if (weekly) turned(N, rnd, idx); else shuffled(N, len, rnd, idx); return gapsFor(new Float64Array(M)); };
   // Each gap is judged against how much it usually moves under shuffling, and
   // one too small to matter never counts, in the real log or a shuffled one.
   const first = Array.from({ length: FIRST }, next);

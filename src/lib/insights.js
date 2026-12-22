@@ -19,7 +19,7 @@ import { CORE_MEASURES, ownMeasures, ratingOf } from "./measures.js";
 import { bristolGroup } from "./symptoms.js";
 import { nutrientEffects, MIN_DAYS } from "./nutrients.js";
 import { showAmount } from "./nutrition.js";
-import { exposuresOf, delayedEffects, symptomLeads } from "./delayed.js";
+import { exposuresOf, delayedEffects, symptomLeads, weekdayPattern } from "./delayed.js";
 import { today, addDays, mealsOn, workoutsOn, logged, adherence, usesStatus, scheduledOn, changesOf, testWindows, testStart, offPlanDoses, isActivity } from "./utils.js";
 
 export const NOISE = 0.5;  // under this, day-to-day noise
@@ -300,16 +300,13 @@ export function buildInsights(data, { asOf, nutrition } = {}) {
   }
 
   // ---- Day of week ------------------------------------------------------------------
+  // Some weekday always comes out best and another worst, so this only speaks
+  // up when one really differs from the rest of the week. See delayed.js.
   if (n >= 21) {
-    const by = {};
-    E.forEach((e) => { const d = new Date(e.date + "T12:00:00").getDay(); (by[d] ||= []).push(e); });
-    const names = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
-    const ranked = Object.entries(by).filter(([, a]) => a.length >= 3).map(([d, a]) => [names[d], avg(a), a.length]).sort((a, b) => b[1] - a[1]);
-    if (ranked.length >= 4) {
-      const top = ranked[0], bottom = ranked[ranked.length - 1], g = top[1] - bottom[1];
-      card({ kind: "compare", effect: g, n: Math.min(top[2], bottom[2]), tone: "flat", title: "Day-of-week pattern",
-        body: `${top[0]}s average ${top[1].toFixed(1)} energy, ${bottom[0]}s ${bottom[1].toFixed(1)}. ${say(g, "A gap that size usually points to something in the weekly rhythm — work, physical labor, or what you eat on those days.", "", "No real difference between days of the week.")}` });
-    }
+    const wd = weekdayPattern(E, [...CORE_MEASURES, ...own]), [t, ...rest] = wd.found, split = rest.some((o) => Math.sign(o.g) !== Math.sign(t.g));
+    if (t) card({ kind: "compare", effect: t.g, n: Math.min(t.na, t.nb), mixed: split, tone: split ? "flat" : toneOf(t.g), title: `Day-of-week pattern: ${t.name}`,
+      body: `${t.m.label} averages ${t.va.toFixed(1)} on ${t.name} (${t.na} days), vs ${t.vb.toFixed(1)} on other days (${t.nb} days).${rest.length ? ` Also: ${rest.slice(0, 4).map((o) => `${o.m.label} ${o.va.toFixed(1)} vs ${o.vb.toFixed(1)} on ${o.name}`).join("; ")}.` : ""} Something in the weekly rhythm may be behind it: work, physical labor, or what you eat on or just before those days. It cleared a deliberately high bar: it allows for the ${wd.looks} weekday comparisons made, and for ratings running in streaks. Still a pattern, not proof.` });
+    else if (wd.looks) card({ kind: "info", tone: "flat", title: "Day-of-week pattern", body: "No day of the week stands out from the rest beyond what chance alone could produce. Some day always comes out highest and another lowest, so only a steady difference gets mentioned here." });
   }
 
   // ---- Activity -> next day ------------------------------------------------------------

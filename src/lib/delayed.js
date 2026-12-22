@@ -9,10 +9,10 @@
 //     often followed by another).
 //   - A difference also has to be big enough to matter (half a point on a
 //     rating, 25 percentage points for a symptom).
-// The 5% chance of any false alarm is split, in advance, between three
+// The 5% chance of any false alarm is split, in advance, between four
 // families: the routine (supplements and medications taken, missed or taken
-// at more than the usual dose, and activities) gets 2.5%, foods and drinks
-// 1.5%, and symptom patterns 1%. Foods and drinks are also checked the same day
+// at more than the usual dose, and activities) gets 2%, foods and drinks
+// 1.5%, symptom patterns 1%, and days of the week 0.5%. Foods and drinks are also checked the same day
 // and the next day, since they don't get cards of their own. The routine has few things in it and is
 // what a person changes on purpose, so it isn't drowned out by dozens of
 // foods; foods and drinks stay strict because there are so many. Someone
@@ -45,7 +45,7 @@ const NOISE = 0.5, SYM_GAP = 0.25;
 const YEAR = 365;            // the past year at most: recent habits are what matter, and it keeps this quick
 const MOST = 60;             // the foods and drinks had most often, for the same reason
 
-export const ALPHA = { routine: 0.025, food: 0.015, symptoms: 0.01, foodWithNutrition: 0.0075, nutrition: 0.0075 };
+export const ALPHA = { routine: 0.02, food: 0.015, symptoms: 0.01, weekday: 0.005, foodWithNutrition: 0.0075, nutrition: 0.0075 };
 
 const norm = (s) => String(s || "").trim().toLowerCase();
 
@@ -143,6 +143,29 @@ export function delayedEffects(data, rated, measures, exposures, withNutrition =
   });
   const eaten = foods.filter((x) => checked.has(x.key));
   return { checked: checked.size, looks: fam.routine + fam.food, fam, found, foods: eaten.filter((x) => x.key.startsWith("food:")), drinks: eaten.filter((x) => x.key.startsWith("drink:")) };
+}
+
+// Does one day of the week really differ from the others? There's always a
+// best and a worst weekday, so naming them proves nothing. Each weekday is
+// compared with the rest of the week, on every rating.
+const WEEKDAYS = ["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays"];
+export function weekdayPattern(rated, measures) {
+  const E = recent(rated), cal = calendar(E), dow = (e) => new Date(e.date + "T12:00:00Z").getUTCDay();
+  const first = E.length ? dow(E[0]) : 0, sides = [], list = [], tries = [];
+  const outcomes = measures.map((m) => ({ y: cal.series((e) => ratingOf(e, m.key)), min: NOISE }));
+  WEEKDAYS.forEach((name, d) => {
+    const days = [...Array(cal.N).keys()], on = (t) => (first + t) % 7 === d, A = E.filter((e) => dow(e) === d), C = E.filter((e) => dow(e) !== d);
+    if (A.length < 5) return;
+    sides.push([Int32Array.from(days.filter(on)), Int32Array.from(days.filter((t) => !on(t)))]);
+    measures.forEach((m, oi) => {
+      const xs = A.map((e) => ratingOf(e, m.key)).filter((v) => v != null), ys = C.map((e) => ratingOf(e, m.key)).filter((v) => v != null);
+      if (!enough(xs, A.length) || !enough(ys, C.length)) return;
+      const va = avg(xs), vb = avg(ys);
+      tries.push({ name, m, va, vb, na: xs.length, nb: ys.length, g: m.higherBetter ? va - vb : vb - va }); list.push({ si: sides.length - 1, oi });
+    });
+  });
+  const ok = beatsLuck(cal.N, sides, outcomes, list, ALPHA.weekday, true);
+  return { looks: tries.length, found: tries.filter((t, k) => ok[k] && Math.abs(t.g) >= NOISE).sort((a, b) => Math.abs(b.g) - Math.abs(a.g)) };
 }
 
 // What comes before a symptom more (or less) often than chance would allow.
