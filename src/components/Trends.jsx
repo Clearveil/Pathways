@@ -39,7 +39,7 @@ const GridIcon = () => <svg width="16" height="16" viewBox="0 0 16 16" fill="non
 const AllIcon = () => <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true"><path d="M2 12 Q6 6 9 9 T16 5" /><path d="M2 15 Q6 11 9 12 T16 10" opacity=".55" /></svg>;
 const Chevron = ({ left }) => <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={left ? "M8.5 3 L4.5 7 L8.5 11" : "M5.5 3 L9.5 7 L5.5 11"} /></svg>;
 
-export default function Trends({ data, dark }) {
+export default function Trends({ data, dark, nutrition }) {
   const c = dark ? { ink: "#ECECEC", mute: "#7C7C7C", grid: "#262626", card: "#1E1E1E", line: "#2E2E2E", test: "#3A3320", testOp: 0.9, bad: "#E08A7C" } : { ink: "#161616", mute: "#8C8C8C", grid: "#EFEFEF", card: "#FFFFFF", line: "#E4E4E4", test: "#F3EDD9", testOp: 0.6, bad: "#9A3B2E" };
   const entries = data.entries.filter(logged);
   const first = entries[0]?.date || today();
@@ -135,7 +135,7 @@ export default function Trends({ data, dark }) {
   useEffect(() => { measureEdges(); window.addEventListener("resize", measureEdges); return () => window.removeEventListener("resize", measureEdges); });
   const nudge = (dir) => { const el = bar.current; if (el) el.scrollBy({ left: dir * el.clientWidth * 0.7, behavior: "smooth" }); };
 
-  const insights = useMemo(() => buildInsights(data), [data]);
+  const insights = useMemo(() => buildInsights(data, { nutrition }), [data, nutrition]);
   const grouped = GROUPS.map((g) => ({ ...g, items: insights.filter((x) => x.group === g.key) })).filter((g) => g.items.length);
 
   // ---- shared chart parts

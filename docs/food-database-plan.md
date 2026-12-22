@@ -120,7 +120,10 @@ small server function, so keys stay out of the app.
 1. **Food scanning (live Dec 21 2026,** after a full verified backup kept
    outside the repo**).** The Simple / Detailed switch, scan, look up, type in
    what's missing, saved products.
-2. **Plain foods, saved meals**, and nutrients in Trends. The nutrition
+2. **Plain foods, saved meals.** Nutrition is in Insights, not in the Trends
+   graphs: the owner decided on Dec 21 2026 that what matters is how food
+   affects people. `src/lib/nutrients.js` compares someone's own higher and
+   lower days and guards against false alarms with a shuffle test. The nutrition
    panel is already live: a strip attached to the bottom of the Food card
    with the day's macros, and a tap opens everything else.
 3. **Supplement scanning.** Fills in an Index item: name, amount per

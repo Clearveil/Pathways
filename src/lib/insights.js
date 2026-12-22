@@ -17,6 +17,8 @@
 
 import { CORE_MEASURES, ownMeasures, ratingOf } from "./measures.js";
 import { bristolGroup } from "./symptoms.js";
+import { nutrientEffects, MIN_DAYS } from "./nutrients.js";
+import { showAmount } from "./nutrition.js";
 import { exposuresOf, delayedEffects, symptomLeads } from "./delayed.js";
 import { today, addDays, mealsOn, workoutsOn, logged, adherence, usesStatus, scheduledOn, changesOf, testWindows, testStart, offPlanDoses, isActivity } from "./utils.js";
 
@@ -65,7 +67,8 @@ export function classify(c) {
 }
 
 // asOf: the day to read "now" as (a report ending in the past uses its end date).
-export function buildInsights(data, { asOf } = {}) {
+// nutrition: { calories } for someone in Detailed food tracking, else left out.
+export function buildInsights(data, { asOf, nutrition } = {}) {
   const T = asOf || today();
   const out = [];
   const E = data.entries.filter(logged);   // a day counts only once its ratings are filled in
@@ -442,7 +445,8 @@ export function buildInsights(data, { asOf } = {}) {
   // one note says what was checked, so the page never fills with maybes.
   if (n >= 21) {
     const expo = exposuresOf(data, E);
-    const dl = delayedEffects(data, E, [...CORE_MEASURES, ...own], expo);
+    const nu = nutrition ? nutrientEffects(data, E, [...CORE_MEASURES, ...own], nutrition) : null;
+    const dl = delayedEffects(data, E, [...CORE_MEASURES, ...own], expo, !!nu?.looks);
     const sl = symptomLeads(E, expo);
     const bar = (looks, what) => `It cleared a deliberately high bar: it allows for the ${looks} ${what} checked alongside it, and for ${what === "comparisons" ? "ratings" : "symptoms"} running in streaks.`;
     dl.found.forEach(({ top: t, others, split }) => {
@@ -457,10 +461,21 @@ export function buildInsights(data, { asOf } = {}) {
         title: `${t.s.name}: ${more ? "more" : "less"} often after ${t.x.label}`,
         body: `${t.s.name} on ${t.a} of ${t.a + t.b} days with ${t.x.label.toLowerCase().startsWith("missing") || t.x.label.startsWith("More ") ? t.x.label.charAt(0).toLowerCase() + t.x.label.slice(1) : t.x.label} ${t.w.label} (${pct(t.r1)}%), vs ${t.c} of ${t.c + t.d} days without it ${t.w.clear} (${pct(t.r0)}%).${linked ? ` You linked them yourself ${linked} time${linked === 1 ? "" : "s"} too.` : ""} ${bar(sl.looks, "combinations")} A pattern, not proof.` });
     });
+    nu?.found.forEach(({ top: t, others, split, linked }) => {
+      const nm = t.n.label.replace(/^(?!Vitamin)./, (c) => c.toLowerCase()), pct = (v) => `${Math.round(v * 100)}%`;
+      const line = (x) => x.s ? `${x.s.name} on ${pct(x.va)} vs ${pct(x.vb)}` : `${x.m.label} ${x.va.toFixed(1)} vs ${x.vb.toFixed(1)}`;
+      const when = t.w.lag ? "the day after your" : "on your", low = t.w.lag ? "the day after" : "on";
+      card({ kind: "compare", effect: t.s ? t.g * 2 : t.g, n: Math.min(t.A.length, t.C.length), mixed: split, tone: split ? "flat" : t.g > 0 ? "up" : "down", title: `More ${nm}: ${t.s ? `${t.s.name} ${t.g > 0 ? "less" : "more"} often` : `${t.g > 0 ? "better" : "worse"} ${t.m.label.toLowerCase()}`} ${t.w.label}`,
+        body: `${t.s ? `${t.s.name} came up on ${pct(t.va)} of days` : `${t.m.label} averaged ${t.va.toFixed(1)}`} ${when} higher-${nm} days (${showAmount(t.t.high, t.n.unit)} or more, ${t.A.length} days), vs ${t.s ? pct(t.vb) : t.vb.toFixed(1)} ${low} your lower ones (${showAmount(t.t.low, t.n.unit)} or less, ${t.C.length} days).${others.length ? ` Also: ${others.map((o) => `${line(o)} ${o.w.label}`).join("; ")}.` : ""}${split ? " Some went one way and some the other, so it's mixed." : ""}${linked.length ? ` Your ${linked.slice(0, 4).map((x) => x.label.replace(/^(?!Vitamin)./, (c) => c.toLowerCase())).join(", ")} tended to move with it, so it could be any of them, or just eating more or less overall.` : ""} It cleared a deliberately high bar: it allows for the ${nu.looks} nutrition comparisons checked alongside it, and for good and bad days running in streaks. Still a pattern, not proof, and "higher" means high for you, not too much.` });
+    });
+    if (nu) card(nu.looks ? { kind: "info", tone: "flat", title: "Nutrition and how you feel",
+      body: `Compared your higher and lower days for ${nu.checked.length} nutrient${nu.checked.length === 1 ? "" : "s"} (${nu.checked.map((x) => x.label.replace(/^(?!Vitamin)./, (c) => c.toLowerCase())).join(", ")}) with your ratings and symptoms, the same day and the next: ${nu.looks} comparisons. ${nu.found.length ? `${nu.found.length} stood out, ${nu.found.length === 1 ? "with" : "each with"} its own card.` : "Nothing stood out beyond what chance alone could produce."} Only days where most of your food had nutrition count, and supplements aren't included.` }
+      : { kind: "waiting", tone: "flat", title: "Nutrition and how you feel", body: `Comparing what you eat with how you feel needs at least ${MIN_DAYS} days where most of your food has nutrition (${nu.usable} so far), with some higher and some lower days among them.` });
     const found = dl.found.length + sl.found.length;
     if (dl.checked || sl.symptoms) card({ kind: "info", tone: "flat", title: "Delayed effects and symptom patterns",
       body: `Checked ${dl.checked} thing${dl.checked === 1 ? "" : "s"} you take, eat, drink or do for effects showing up 2–7 days later${sl.symptoms ? `, and what tends to come before ${sl.symptoms} symptom${sl.symptoms === 1 ? "" : "s"}` : ""}: ${dl.looks + sl.looks} comparisons in all. ${found ? `${found} stood out, each with its own card.` : "Nothing stood out beyond what chance alone could produce."} The bar is high on purpose, so only strong, repeated patterns show up here.` });
   } else if (n >= 7) card({ kind: "waiting", tone: "flat", title: "Delayed effects and symptom patterns", body: `Looking for effects that show up days later needs at least three weeks of rated days (${n} so far).` });
+  if (nutrition && n >= 7 && n < 21) card({ kind: "waiting", tone: "flat", title: "Nutrition and how you feel", body: `Comparing what you eat with how you feel needs at least ${MIN_DAYS} days where most of your food has nutrition.` });
 
   // ---- Meal plan ---------------------------------------------------------------------------
   const withMeals = E.map((e) => ({ e, m: mealsOn(data, e, e.date) })).filter((x) => x.m);

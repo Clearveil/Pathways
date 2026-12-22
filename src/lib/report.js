@@ -14,7 +14,7 @@ export const fmtDay = (ds, opts = { month: "short", day: "numeric", year: "numer
 
 const FIELD_TEXT = { status: "status", days: "days", times: "times", doses_per_day: "how it's taken", start_date: "start date", end_date: "end date", intensity: "intensity", dose_unit: "dose unit", name: "name", category: "category", confidence: "confidence", kind: "section", size: "usual size", type: "section", dose_note: "note" };
 
-export function buildReport(data, { from, to, title, email, diagnoses }) {
+export function buildReport(data, { from, to, title, email, diagnoses, nutrition }) {
   const len = dayDiff(from, to) + 1;
   const prevTo = addDays(from, -1), prevFrom = addDays(from, -len);
   const inRange = data.entries.filter((e) => e.date >= from && e.date <= to).sort((a, b) => a.date.localeCompare(b.date));
@@ -108,11 +108,11 @@ export function buildReport(data, { from, to, title, email, diagnoses }) {
   // change early in the period still has a baseline to compare against.
   // "Now" is the report's end date, so an old period reads as it was then.
   const lead = addDays(from, -14);
-  const cards = buildInsights({ ...data, entries: data.entries.filter((e) => e.date >= lead && e.date <= to) }, { asOf: to });
+  const cards = buildInsights({ ...data, entries: data.entries.filter((e) => e.date >= lead && e.date <= to) }, { asOf: to, nutrition });
   const findings = cards.filter((c) => ["macro", "micro", "none"].includes(c.group)).map((c) => ({ group: c.group, title: c.title, body: c.body }));
   // Everything up to the end date: test results (a test can start before
   // the period) and a short all-time summary at the end of the report.
-  const allCards = buildInsights({ ...data, entries: data.entries.filter((e) => e.date <= to) }, { asOf: to });
+  const allCards = buildInsights({ ...data, entries: data.entries.filter((e) => e.date <= to) }, { asOf: to, nutrition });
   const everE = data.entries.filter((e) => e.date <= to && e.energy != null);
   const lifetime = everE.length ? {
     since: everE[0].date, days: everE.length,

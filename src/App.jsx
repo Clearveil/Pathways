@@ -306,8 +306,8 @@ function HealthTracker({ session, onDeleted }) {
   const pickImport = () => importRef.current.click();
   const goDay = (d) => { setDate(d); setView("day"); };
   const toggleTheme = async () => { const n = !dark; setDark(n); try { await store.pref("theme", n ? "dark" : "light"); } catch (e) {} };
-  // Phone & texts: optional number, and a separate opt-in for marketing
-  // texts. Consent time is recorded when it's turned on, cleared when off.
+  // Insights look at nutrition only in Detailed, and at calories only if shown.
+  const nutrition = useMemo(() => (profile.food_mode === "detailed" ? { calories: !!profile.show_calories } : null), [profile.food_mode, profile.show_calories]);
   // Food tracking settings live on the account, so every device agrees.
   const saveFoodSetting = async (patch) => {
     await store.updateProfile(patch);
@@ -315,6 +315,8 @@ function HealthTracker({ session, onDeleted }) {
     setProfile(p); if (!LOCAL_ONLY) offline.write(me, { profile: p });
     setMsg("Saved"); setTimeout(() => setMsg(""), 1200);
   };
+  // Phone & texts: optional number, and a separate opt-in for marketing
+  // texts. Consent time is recorded when it's turned on, cleared when off.
   const openContact = () => setContact({ phone: formatPhone(profile.phone), texts: !!profile.marketing_texts, err: "" });
   const saveContact = async () => {
     const ph = normalizePhone(contact.phone);
@@ -410,8 +412,8 @@ function HealthTracker({ session, onDeleted }) {
         {view === "week" && <Week data={data} date={date} setDate={setDate} goDay={goDay} />}
         {view === "month" && <Month data={data} save={save} date={date} setDate={setDate} goDay={goDay} />}
         {view === "library" && <Library data={data} save={save} recordDoseChange={recordDoseChange} openWindow={openWindow} />}
-        {view === "trends" && <Trends data={data} dark={dark} />}
-        {view === "reports" && <Reports data={data} me={LOCAL_ONLY ? "" : me} email={LOCAL_ONLY ? "" : session.user.email} diagnoses={profile.diagnoses || []} isOffline={isOffline} onBack={() => setView("day")} />}
+        {view === "trends" && <Trends data={data} dark={dark} nutrition={nutrition} />}
+        {view === "reports" && <Reports data={data} me={LOCAL_ONLY ? "" : me} email={LOCAL_ONLY ? "" : session.user.email} diagnoses={profile.diagnoses || []} isOffline={isOffline} nutrition={nutrition} onBack={() => setView("day")} />}
       </main>
       <PlanImport data={data} save={save} open={planImport} onClose={() => setPlanImport(false)} onMessage={setMsg} />
       {dataModal && (

@@ -16,7 +16,9 @@
 // at more than the usual dose, and activities) gets 2.5%, foods and drinks
 // 1.5%, and symptom patterns 1%. The routine has few things in it and is
 // what a person changes on purpose, so it isn't drowned out by dozens of
-// foods; foods and drinks stay strict because there are so many.
+// foods; foods and drinks stay strict because there are so many. Someone
+// whose nutrition is also compared (nutrients.js) has the foods-and-drinks
+// share split evenly between the two, so the total stays at 5%.
 // Only what clears all of that becomes a card. Everything else is summed up
 // in one note, so the page never fills with maybes.
 //
@@ -50,7 +52,7 @@ export function probit(p) {
   return (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1);
 }
 // The bar in standard errors for a chance `alpha` of any false alarm across `looks` checks.
-export const ALPHA = { routine: 0.025, food: 0.015, symptoms: 0.01 };
+export const ALPHA = { routine: 0.025, food: 0.015, symptoms: 0.01, foodWithNutrition: 0.0075, nutrition: 0.0075 };
 export const zFor = (looks, alpha = 0.05) => probit(1 - alpha / (2 * Math.max(1, looks)));
 
 // How streaky a daily series is: the correlation between one day and the
@@ -192,7 +194,8 @@ const avg = (v) => v.reduce((s, x) => s + x, 0) / v.length;
 const enough = (vals, days) => vals.length >= Math.max(Math.min(5, days), Math.ceil(days / 2));
 
 // measures: [{ key, label, higherBetter }] (built in and their own)
-export function delayedEffects(data, E, measures, exposures) {
+export function delayedEffects(data, E, measures, exposures, withNutrition = false) {
+  const alpha = { ...ALPHA, food: withNutrition ? ALPHA.foodWithNutrition : ALPHA.food };
   const byDate = Object.fromEntries(E.map((e) => [e.date, e]));
   const tries = [];
   exposures.forEach((x) => DELAY_WINDOWS.forEach((w) => {
@@ -215,7 +218,7 @@ export function delayedEffects(data, E, measures, exposures) {
     const inA = new Set(t.A.map((e) => e.date)), inC = new Set(t.C.map((e) => e.date));
     const side = noiseOf(E, (e) => ratingOf(e, t.m.key), (e) => (inA.has(e.date) ? 1 : inC.has(e.date) ? 2 : null));
     const s2 = side && side.n1 >= 8 ? Math.max(0.25, side.D1 / (2 * (1 - Math.min(g.rho, 0.85)))) : g.s2;
-    return clearsBarBlocks(t.A, t.C, t.va, t.vb, (e) => ratingOf(e, t.m.key), fam[t.x.family], { rho: g.rho, s2 }, ALPHA[t.x.family]);
+    return clearsBarBlocks(t.A, t.C, t.va, t.vb, (e) => ratingOf(e, t.m.key), fam[t.x.family], { rho: g.rho, s2 }, alpha[t.x.family]);
   });
   // One card per thing: its strongest result, with anything else that cleared the bar.
   const byX = new Map();

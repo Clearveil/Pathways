@@ -13,7 +13,7 @@ import { offline } from "../lib/offline.js";
 
 const RANGES = [["1M", 30], ["3M", 91], ["6M", 182], ["1Y", 365], ["All", "all"], ["Custom", "custom"]];
 
-export default function Reports({ data, me, email, diagnoses = [], isOffline = false, onBack }) {
+export default function Reports({ data, me, email, diagnoses = [], isOffline = false, nutrition, onBack }) {
   const first = data.entries.map((e) => e.date).sort()[0] || today();
   const [range, setRange] = useState("3M");
   const [custom, setCustom] = useState({ from: addDays(today(), -29), to: today() });
@@ -42,7 +42,7 @@ export default function Reports({ data, me, email, diagnoses = [], isOffline = f
     if (isOffline) return setErr(OFFLINE);
     setErr(""); setBusy(true);
     try {
-      const content = buildReport(data, { from, to, title: title.trim(), email, diagnoses: withDx ? diagnoses : [] });
+      const content = buildReport(data, { from, to, title: title.trim(), email, diagnoses: withDx ? diagnoses : [], nutrition });
       const r = { id: uid(), from, to, title: title.trim(), content, createdAt: new Date().toISOString() };
       await store.saveReport(r);
       setList((l) => { const next = [r, ...(l || [])]; if (me) offline.write(me, { reports: next }); return next; });
