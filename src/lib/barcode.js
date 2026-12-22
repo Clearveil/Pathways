@@ -27,10 +27,10 @@ const OPTIONS = { formats: [...STORE, "Code128"], tryHarder: true, tryRotate: tr
 const AMAZON = /^(X0|B0)[0-9A-Z]{8}$/;
 
 // One frame in. { code } is a checked store barcode, or "". { sticker } is
-// true when the only thing there is an Amazon sticker.
+// the code on an Amazon sticker, when that's the only thing there, or "".
 export async function readFrame(imageData) {
   const m = await loadReader();
   const found = (await m.readBarcodes(imageData, OPTIONS)).filter((r) => r.isValid);
   const code = found.filter((r) => r.format !== "Code128").map((r) => cleanCode(r.text)).find(Boolean) || "";
-  return { code, sticker: !code && found.some((r) => r.format === "Code128" && AMAZON.test(r.text)) };
+  return { code, sticker: (!code && found.find((r) => r.format === "Code128" && AMAZON.test(r.text))?.text) || "" };
 }

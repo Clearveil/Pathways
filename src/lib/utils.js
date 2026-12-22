@@ -3,6 +3,7 @@
 import { parseDose, normUnit, fmtAmt, partsOf } from "./dose.js";
 import { cleanMeasures, cleanRatings } from "./measures.js";
 import { cleanSymptomList, cleanHad, cleanBowel } from "./symptoms.js";
+import { cleanProducts } from "./nutrition.js";
 
 export const KEY = "health-tracker-v1";
 export const iso = (d) => { const x = new Date(d); return `${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,"0")}-${String(x.getDate()).padStart(2,"0")}`; };
@@ -10,7 +11,7 @@ export const today = () => iso(new Date());
 export const addDays = (ds, n) => { const d = new Date(ds + "T12:00:00"); d.setDate(d.getDate() + n); return iso(d); };
 export const uid = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2, 9));
 export const SCHEMA = 2;
-export const EMPTY = { schema: SCHEMA, entries: [], foods: [], interventions: [], meals: [], workouts: [], measures: [], symptoms: [], doseChanges: [] };
+export const EMPTY = { schema: SCHEMA, entries: [], foods: [], interventions: [], meals: [], workouts: [], measures: [], symptoms: [], products: [], doseChanges: [] };
 export const now = () => new Date().toISOString();
 
 // Normalizes any older saved shape forward. Every row ends up with a stable id
@@ -39,6 +40,7 @@ export function migrate(raw) {
   });
   d.measures = cleanMeasures(d.measures, now());
   d.symptoms = cleanSymptomList(d.symptoms, now());
+  d.products = cleanProducts(d.products, now());
   d.doseChanges = d.doseChanges || [];
   d.deleted = d.deleted || [];
   d.schema = SCHEMA;

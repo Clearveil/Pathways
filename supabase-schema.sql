@@ -759,3 +759,60 @@ create policy "symptoms: delete own unused" on public.symptoms for delete to aut
         and e.symptoms @> jsonb_build_array(jsonb_build_object('sid', symptoms.id))
     )
   );
+
+-- ---------------------------------------------------------------------------
+-- Migration `food_products` (2026-12-21).
+-- ---------------------------------------------------------------------------
+-- Detailed food tracking. Only adds things: the app from before this keeps
+-- working against the same database (see "Safe point" in docs/CONTEXT.md).
+--
+-- products: foods a person has scanned, looked up or typed in. Private to
+-- them. `codes` holds every barcode (or Amazon sticker) that leads to it.
+-- Nutrients are per 100 g or per serving, as `per` says; one nobody listed
+-- is left out, never 0. What was eaten is stored with the day itself, in
+-- entries.extras, so correcting a product never rewrites the past.
+create or replace function public.valid_nutrients(n jsonb)
+returns boolean language plpgsql immutable
+set search_path = ''
+as $$
+declare v jsonb;
+begin
+  if n is null or jsonb_typeof(n) <> 'object' then return false; end if;
+  for v in select value from jsonb_each(n) loop
+    if jsonb_typeof(v) <> 'number' then return false; end if;
+    if (v::text)::numeric not between 0 and 1000000 then return false; end if;
+  end loop;
+  return true;
+end $$;
+
+create table public.products (
+  user_id       uuid not null references auth.users on delete cascade,
+  id            text not null,
+  name          text not null check (char_length(btrim(name)) between 1 and 160),
+  brand         text check (char_length(brand) <= 120),
+  codes         jsonb not null default '[]' check (jsonb_typeof(codes) = 'array' and jsonb_array_length(codes) <= 20),
+  serving       text check (char_length(serving) <= 80),
+  serving_grams numeric check (serving_grams > 0 and serving_grams <= 10000),
+  per           text not null default '100 g' check (per in ('100 g','serving')),
+  nutrients     jsonb not null default '{}' check (public.valid_nutrients(nutrients)),
+  ingredients   text check (char_length(ingredients) <= 6000),
+  allergens     jsonb not null default '[]' check (jsonb_typeof(allergens) = 'array' and jsonb_array_length(allergens) <= 60),
+  source        text check (char_length(source) <= 60),
+  source_link   text check (char_length(source_link) <= 300),
+  archived_at   timestamptz,
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now(),
+  primary key (user_id, id)
+);
+alter table public.products enable row level security;
+create policy "products: read own" on public.products for select to authenticated using ((select auth.uid()) = user_id);
+create policy "products: add own" on public.products for insert to authenticated with check ((select auth.uid()) = user_id);
+create policy "products: change own" on public.products for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+revoke all on public.products from anon;
+revoke delete, truncate on public.products from authenticated;
+create trigger t_products before update on public.products for each row execute function public.touch_updated_at();
+
+-- How a person wants to track food. Everyone starts, and stays, in simple.
+alter table public.profiles
+  add column food_mode text not null default 'simple' check (food_mode in ('simple','detailed'));
+grant update (food_mode) on public.profiles to authenticated;

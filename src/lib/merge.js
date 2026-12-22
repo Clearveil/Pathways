@@ -23,5 +23,6 @@ export const mergeData = (base, extra) => {
     foods: merge(base.foods, extra.foods, "id"), interventions: merge(base.interventions, extra.interventions, "id"),
     meals: merge(base.meals, extra.meals, "id"), workouts: merge(base.workouts, extra.workouts, "id"),
     measures: capMeasures(merge(base.measures, extra.measures, "id"), now()),
-    symptoms: capSymptoms(merge(base.symptoms, extra.symptoms, "id"), now()) };
+    symptoms: capSymptoms(merge(base.symptoms, extra.symptoms, "id"), now()),
+    products: merge(base.products, extra.products, "id") };
 };

@@ -2,6 +2,8 @@ import { useState, useEffect, useRef } from "react";
 import { today, addDays, uid, now, ACTIVITY, INT_TYPE, KIND_LABEL, activeOn, isActivity, mealKey, woKey, logged, fmtLong, fmtTime, doseOn, doseHistory } from "../lib/utils.js";
 import { Trash } from "./Icons.jsx";
 import Repeat from "./Repeat.jsx";
+import FoodFinder from "./FoodFinder.jsx";
+import { again, carry, sameFood, withoutProduct } from "../lib/nutrition.js";
 import { SymptomsCard } from "./Symptoms.jsx";
 import { BowelCard } from "./Bowel.jsx";
 import Measures from "./Measures.jsx";
@@ -76,7 +78,9 @@ function DoseWhy({ amt, usual, unit, note, onNote, onKeep, canKeep }) {
   );
 }
 
-export default function Day({ data, save, recordDoseChange, date, setDate }) {
+export default function Day({ data, save, recordDoseChange, date, setDate, foodMode = "simple" }) {
+  const detailed = foodMode === "detailed";
+  const [finding, setFinding] = useState(false);     // "Add food" window (Detailed only)
   const existing = data.entries.find((e) => e.date === date);
   const [f, setF] = useState(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
@@ -96,7 +100,7 @@ export default function Day({ data, save, recordDoseChange, date, setDate }) {
   const [addingRoutine, setAddingRoutine] = useState(false);
   const blankRoutine = { mode: "", pick: "", name: "", kind: "supplement", amount: "", unit: "mg" };
   const [newRoutine, setNewRoutine] = useState(blankRoutine);
-  useEffect(() => { setConfirmRemove(false); setAddingRoutine(false); }, [date]);
+  useEffect(() => { setConfirmRemove(false); setAddingRoutine(false); setFinding(false); }, [date]);
   useEffect(() => { setF(existing || { date, energy: null, inflammation: null, clarity: null, stress: null, custom: {}, flare: false, severity: 3, activity: "", activityNote: "", notes: "", taken: [], doses: {}, meals: [], extras: [], drinks: [], activityStatus: {}, routineExtras: [] }); }, [date, existing]);
   // Saving as you go. Taps save at once; typed notes save 0.8s after you
   // stop, on leaving the field, and before the app is hidden, so switching
@@ -141,7 +145,7 @@ export default function Day({ data, save, recordDoseChange, date, setDate }) {
     if (!newMeal.items.trim()) return;
     const item = { meal: newMeal.meal.trim() || "meal", items: newMeal.items.trim() };
     const extras = editingExtra
-      ? (f.extras || []).map((x) => x.id === editingExtra ? { ...x, ...item } : x)
+      ? (f.extras || []).map((x) => x.id === editingExtra ? { ...(x.items === item.items ? x : withoutProduct(x)), ...item } : x)
       : [...(f.extras || []), { id: uid(), qty: 1, ...item }];
     saveEntry({ ...f, date, extras });
     setNewMeal({ meal: "", items: "" }); setAddingMeal(false); setEditingExtra(null);
@@ -153,13 +157,25 @@ export default function Day({ data, save, recordDoseChange, date, setDate }) {
   // Repeat: re-log something eaten recently, or a food saved in the Index.
   const putExtra = (x) => {
     const list = f.extras || [];
-    const hit = list.find((y) => y.items.toLowerCase() === x.items.toLowerCase() && y.meal === x.meal);
-    saveEntry({ ...f, date, extras: hit ? list.map((y) => y === hit ? { ...y, qty: (y.qty || 1) + 1 } : y) : [...list, { id: uid(), qty: 1, meal: x.meal || "meal", items: x.items }] });
+    const hit = list.find((y) => y.items.toLowerCase() === x.items.toLowerCase() && y.meal === x.meal && sameFood(y, x));
+    saveEntry({ ...f, date, extras: hit ? list.map((y) => y === hit ? { ...y, qty: (y.qty || 1) + 1 } : y) : [...list, { id: uid(), qty: 1, meal: x.meal || "meal", items: x.items, ...carry(x) }] });
   };
+  // From the "Add food" window: the product is saved with the day in one go,
+  // so neither save can overwrite the other.
+  const logProduct = ({ product, item, as }) => {
+    const known = (data.products || []).some((p) => p.id === product.id);
+    const products = known ? data.products.map((p) => p.id === product.id ? product : p) : [...(data.products || []), product];
+    const key = as === "drink" ? "drinks" : "extras", list = f[key] || [];
+    const same = (y) => as === "drink" ? drinkKey(y) === drinkKey(item) && sameFood(y, item) : y.items === item.items && y.meal === item.meal && sameFood(y, item);
+    const hit = list.find(same);
+    saveEntryAnd({ ...f, date, [key]: hit ? list.map((y) => y === hit ? { ...y, qty: (y.qty || 1) + 1 } : y) : [...list, { id: uid(), qty: 1, ...item }] }, { products });
+    setFinding(false);
+  };
+  const logText = (items) => { putExtra({ items, meal: "meal" }); setFinding(false); };
   const indexFoods = data.foods.filter((x) => !x.archivedAt && (x.kind || "food") === "food");
   const indexDrinks = data.foods.filter((x) => !x.archivedAt && x.kind === "drink");
   const foodRepeat = [
-    ...recent(data.entries, date, (e) => e.extras, (x) => `${x.items.toLowerCase()}|${x.meal}`).map((x) => ({ key: "r" + x.items + x.meal, label: x.items, detail: x.meal !== "meal" ? x.meal : "recent", onPick: () => putExtra(x) })),
+    ...recent(data.entries, date, (e) => e.extras, (x) => `${x.items.toLowerCase()}|${x.meal}`).map((x) => ({ key: "r" + x.items + x.meal, label: x.items, detail: x.meal !== "meal" ? x.meal : "recent", onPick: () => putExtra(again(x, data.products)) })),
     ...indexFoods.filter((x) => x.status !== "not tolerated").map((x) => ({ key: "i" + x.id, label: x.name, detail: "from your Index", onPick: () => putExtra({ items: x.name, meal: "meal" }) })),
   ].filter((it, k, a) => a.findIndex((b) => b.label.toLowerCase() === it.label.toLowerCase()) === k);
 
@@ -169,12 +185,12 @@ export default function Day({ data, save, recordDoseChange, date, setDate }) {
   const drinkKey = (d) => `${d.name.toLowerCase().trim()}|${(d.size || "").toLowerCase().trim()}`;
   const putDrink = (d) => {
     const list = f.drinks || [];
-    const hit = list.find((x) => drinkKey(x) === drinkKey(d));
-    saveEntry({ ...f, date, drinks: hit ? list.map((x) => x === hit ? { ...x, qty: (x.qty || 1) + 1 } : x) : [...list, { id: uid(), name: d.name.trim(), size: (d.size || "").trim(), qty: 1 }] });
+    const hit = list.find((x) => drinkKey(x) === drinkKey(d) && sameFood(x, d));
+    saveEntry({ ...f, date, drinks: hit ? list.map((x) => x === hit ? { ...x, qty: (x.qty || 1) + 1 } : x) : [...list, { id: uid(), name: d.name.trim(), size: (d.size || "").trim(), qty: 1, ...carry(d) }] });
   };
   const submitDrink = () => {
     if (!newDrink.name.trim()) return;
-    if (editingDrink) saveEntry({ ...f, date, drinks: (f.drinks || []).map((x) => x.id === editingDrink ? { ...x, name: newDrink.name.trim(), size: newDrink.size.trim() } : x) });
+    if (editingDrink) saveEntry({ ...f, date, drinks: (f.drinks || []).map((x) => x.id === editingDrink ? { ...(x.name === newDrink.name.trim() && (x.size || "") === newDrink.size.trim() ? x : withoutProduct(x)), name: newDrink.name.trim(), size: newDrink.size.trim() } : x) });
     else putDrink(newDrink);
     setNewDrink({ name: "", size: "" }); setAddingDrink(false); setEditingDrink(null);
   };
@@ -184,7 +200,7 @@ export default function Day({ data, save, recordDoseChange, date, setDate }) {
   const removeDrink = (id) => saveEntry({ ...f, date, drinks: (f.drinks || []).filter((x) => x.id !== id) });
   // Repeat: recent drinks first, then drinks saved in the Index.
   const drinkRepeat = [
-    ...recent(data.entries, date, (e) => e.drinks, drinkKey).map((d) => ({ key: "r" + drinkKey(d), label: d.name, detail: d.size || "recent", onPick: () => putDrink(d) })),
+    ...recent(data.entries, date, (e) => e.drinks, drinkKey).map((d) => ({ key: "r" + drinkKey(d), label: d.name, detail: d.size || "recent", onPick: () => putDrink(again(d, data.products)) })),
     ...indexDrinks.filter((x) => x.status !== "not tolerated").map((x) => ({ key: "i" + x.id, label: x.name, detail: x.size || "from your Index", onPick: () => putDrink({ name: x.name, size: x.size || "" }) })),
   ].filter((it, k, a) => a.findIndex((b) => b.label.toLowerCase() === it.label.toLowerCase() && b.detail === it.detail) === k);
   // Typing a drink that's in the Index fills in its usual size.
@@ -411,6 +427,7 @@ export default function Day({ data, save, recordDoseChange, date, setDate }) {
   return (
     <>
       {tracking && <Measures data={data} save={save} onClose={() => setTracking(false)} />}
+      {finding && <FoodFinder data={data} onLog={logProduct} onLogText={logText} onClose={() => setFinding(false)} />}
       <div className="ht-nav">
         <button onClick={() => setDate(addDays(date, -1))}>‹</button>
         <button onClick={() => setDate(addDays(date, 1))}>›</button>
@@ -453,7 +470,7 @@ export default function Day({ data, save, recordDoseChange, date, setDate }) {
               <h3>Food</h3>
               {meals.length > 0 && <span className="hint">{meals.filter((m) => f.meals?.includes(mealKey(m))).length} of {meals.length} planned</span>}
               {!addingMeal && <Repeat items={foodRepeat} />}
-              <button className="btn ghost sm" onClick={() => addingMeal ? cancelExtra() : setAddingMeal(true)}>{addingMeal ? "Cancel" : "+ Add"}</button>
+              <button className="btn ghost sm" onClick={() => addingMeal ? cancelExtra() : detailed ? setFinding(true) : setAddingMeal(true)}>{addingMeal ? "Cancel" : "+ Add"}</button>
             </div>
             {meals.length > 0 && <ul className="check" style={{ marginTop: 8 }}>
               {meals.map((m, i) => { const k = mealKey(m); const on = f.meals?.includes(k); return (
@@ -465,7 +482,7 @@ export default function Day({ data, save, recordDoseChange, date, setDate }) {
             </ul>}
             {(f.extras || []).length > 0 && <ul className="list" style={{ marginTop: 8 }}>
               {f.extras.map((x) => <li key={x.id} className={editingExtra === x.id ? "editing" : ""}>
-                <span style={{ flex: 1 }}>{x.items}</span>
+                <span style={{ flex: 1 }}>{x.items}{detailed && x.portion?.label ? <small className="ff-portion">{x.portion.label}</small> : null}</span>
                 <span className="muted" style={{ fontSize: 12, textTransform: "capitalize" }}>{x.meal}</span>
                 <span className="dose-ctl" title="How many servings">
                   <button type="button" onClick={() => bumpExtra(x.id, -1)} disabled={(x.qty || 1) <= 1} aria-label="One fewer">−</button>

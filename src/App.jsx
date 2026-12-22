@@ -19,6 +19,7 @@ import Modal from "./components/Modal.jsx";
 import { normalizePhone, formatPhone, MARKETING_CONSENT } from "./lib/phone.js";
 import PlanImport from "./components/PlanImport.jsx";
 import Diagnoses from "./components/Diagnoses.jsx";
+import FoodMode from "./components/FoodMode.jsx";
 import { Share, Sun, Moon, User, CloudCheck, CloudOff, Check, Drive, Upload, Download, Flask } from "./components/Icons.jsx";
 
 const withDoses = (list, extra) => [...(list || []), ...extra.filter((r) => !(list || []).some((x) => x.id === r.id))];
@@ -73,6 +74,7 @@ function HealthTracker({ session, onDeleted }) {
   const [showPlan, setShowPlan] = useState(false);
   const [profile, setProfile] = useState({});                 // phone, marketing_texts
   const [contact, setContact] = useState(null);               // open "Phone & texts" form state
+  const [foodOpen, setFoodOpen] = useState(false);             // "Food tracking" window: Simple or Detailed
   const [dxOpen, setDxOpen] = useState(false);                 // "Your diagnoses" window
   const [planImport, setPlanImport] = useState(false);
   const [dataModal, setDataModal] = useState(false);
@@ -377,6 +379,7 @@ function HealthTracker({ session, onDeleted }) {
           <Menu icon={<User />} text="Account" label="Account">
             <div className="menu-head">{session.user.email}<small>{PLAN_LABEL[plan] || plan} plan</small></div>
             <button onClick={() => setView("reports")}>Reports<small>Create, reopen or reprint</small></button>
+            <button onClick={() => setFoodOpen(true)}>Food tracking<small>{profile.food_mode === "detailed" ? "Detailed" : "Simple"}</small></button>
             <button onClick={() => setDxOpen(true)}>Diagnoses<small>{(profile.diagnoses || []).length ? profile.diagnoses.join(", ") : "Optional"}</small></button>
             <button onClick={openContact}>Phone & texts<small>{profile.phone ? formatPhone(profile.phone) + (profile.marketing_texts ? " · texts on" : "") : "Not added"}</small></button>
             {!LOCAL_ONLY && <button onClick={() => setShowPlan(true)}>View plan</button>}
@@ -396,7 +399,7 @@ function HealthTracker({ session, onDeleted }) {
           {openWindow ? <span>Testing <b>{openWindow.name}</b> — day {dayN}. Hold everything else steady until you call it.</span>
                       : <span className="status-line"><span className="desk-only">No open test. You're at baseline — a clean starting point for one change.</span><span className="mob-only">No open test — you're at baseline.</span></span>}
         </div>
-        {view === "day" && <Day data={data} save={save} recordDoseChange={recordDoseChange} date={date} setDate={setDate} />}
+        {view === "day" && <Day data={data} save={save} recordDoseChange={recordDoseChange} date={date} setDate={setDate} foodMode={profile.food_mode} />}
         {view === "week" && <Week data={data} date={date} setDate={setDate} goDay={goDay} />}
         {view === "month" && <Month data={data} save={save} date={date} setDate={setDate} goDay={goDay} />}
         {view === "library" && <Library data={data} save={save} recordDoseChange={recordDoseChange} openWindow={openWindow} />}
@@ -436,6 +439,12 @@ function HealthTracker({ session, onDeleted }) {
           </div>
         </Modal>
       )}
+      {foodOpen && <FoodMode current={profile.food_mode === "detailed" ? "detailed" : "simple"} onClose={() => setFoodOpen(false)} onSave={async (food_mode) => {
+        await store.updateProfile({ food_mode });
+        const p = { ...profile, food_mode };
+        setProfile(p); if (!LOCAL_ONLY) offline.write(me, { profile: p });
+        setFoodOpen(false); setMsg("Saved"); setTimeout(() => setMsg(""), 1200);
+      }} />}
       {dxOpen && <Diagnoses current={profile.diagnoses || []} onClose={() => setDxOpen(false)} onSave={async (diagnoses) => {
         await store.updateProfile({ diagnoses });
         setProfile({ ...profile, diagnoses }); setDxOpen(false); setMsg("Saved"); setTimeout(() => setMsg(""), 1200);

@@ -12,8 +12,8 @@ accounts stay there until they choose otherwise.
   No scan button, no nutrition, nothing new on screen.
 - **Detailed:** adds Scan, food search, saved meals and nutrition.
 
-Switching is one tap, in the Food section, and will be a question in the
-intro walkthrough. The choice is saved to the account. Switching never
+The switch is "Food tracking" in the Account menu, so Simple shows nothing
+new on the Food card. It will also be a question in the intro walkthrough. The choice is saved to the account. Switching never
 deletes anything: details logged in Detailed are hidden in Simple and come
 back on return. (Names are a suggestion; the owner can still change them.)
 
@@ -82,6 +82,18 @@ database can look it up. The owner hit this with a supplement.
   correction to a product never rewrites past days.
 - Everything filled in from a database can be edited, and shows its source.
 
+## When a barcode isn't found (asked for Dec 21 2026, not built)
+
+Search for the product automatically, cheapest way first. All of it needs a
+small server function, so keys stay out of the app.
+
+1. Ask USDA by barcode (free key).
+2. Turn the barcode into a name (UPCitemdb, free for 100 a day; it named 4 of
+   5 supplement barcodes tried), then search the databases by that name. The
+   person confirms the match before anything is saved.
+3. AI web search, last. Costs money each time (not measured yet) and needs a
+   paid Anthropic account. Show where the numbers came from.
+
 ## Database changes (additive only)
 
 - `products`: a person's own saved products (barcode, source, name, brand,
@@ -102,7 +114,8 @@ database can look it up. The owner hit this with a supplement.
    the owner's phone, stop and rethink before building on it.
    **Passed on Dec 21 2026:** the owner tried it on their iPhone and it
    "worked great", apart from Amazon stickers (below).
-1. **Food scanning.** The Simple / Detailed switch, scan, look up, type in
+1. **Food scanning (built on the branch Dec 21 2026, not live; the
+   `food_products` database change is not applied yet).** The Simple / Detailed switch, scan, look up, type in
    what's missing, saved products.
 2. **Plain foods, saved meals, nutrition panel**, and nutrients in Trends.
 3. **Supplement scanning.** Fills in an Index item: name, amount per

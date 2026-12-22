@@ -81,6 +81,12 @@ const TABLES = {
     toRow: (m) => ({ id: m.id, name: m.name, higher_better: !!m.higherBetter, archived_at: m.archivedAt || null, created_at: stamp(m.createdAt), updated_at: stamp(m.updatedAt) }),
     fromRow: (r) => ({ id: r.id, name: r.name, higherBetter: r.higher_better, archivedAt: r.archived_at || "", createdAt: stamp(r.created_at), updatedAt: stamp(r.updated_at) }),
   },
+  // Foods scanned, looked up or typed in (Detailed food tracking).
+  products: {
+    table: "products", order: "created_at",
+    toRow: (p) => ({ id: p.id, name: p.name, brand: nul(p.brand), codes: p.codes || [], serving: nul(p.serving), serving_grams: p.servingGrams ?? null, per: p.per, nutrients: p.nutrients || {}, ingredients: nul(p.ingredients), allergens: p.allergens || [], source: nul(p.source), source_link: nul(p.sourceLink), archived_at: p.archivedAt || null, created_at: stamp(p.createdAt), updated_at: stamp(p.updatedAt) }),
+    fromRow: (r) => ({ id: r.id, name: r.name, brand: str(r.brand), codes: r.codes || [], serving: str(r.serving), servingGrams: r.serving_grams == null ? null : Number(r.serving_grams), per: r.per, nutrients: r.nutrients || {}, ingredients: str(r.ingredients), allergens: r.allergens || [], source: str(r.source), sourceLink: str(r.source_link), archivedAt: r.archived_at || "", createdAt: stamp(r.created_at), updatedAt: stamp(r.updated_at) }),
+  },
 };
 
 // A stable fingerprint of a row, so "did this change?" is a string compare.
@@ -204,12 +210,12 @@ const supabaseStore = {
   // The signed-in person's profile row: plan and the like.
   async profile() {
     const userId = await requireUser();
-    const { data } = await supabase.from("profiles").select("plan, phone, marketing_texts, diagnoses").eq("id", userId).maybeSingle();
+    const { data } = await supabase.from("profiles").select("plan, phone, marketing_texts, diagnoses, food_mode").eq("id", userId).maybeSingle();
     return data || { plan: "free" };
   },
 
-  // Only phone, texting consent and diagnoses can be changed from the
-  // browser; the database refuses anything else on profiles.
+  // Only phone, texting consent, diagnoses and the food mode can be changed
+  // from the browser; the database refuses anything else on profiles.
   async updateProfile(patch) {
     const userId = await requireUser();
     const { error } = await supabase.from("profiles").update(patch).eq("id", userId);

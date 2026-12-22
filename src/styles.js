@@ -334,6 +334,37 @@ export const css = `
   /* Repeat: quiet chip in card headers, list opens beneath */
   .repeat-btn { display:inline-flex; align-items:center; gap:5px; color:var(--mute); }
   .repeat-menu { min-width:230px; max-height:320px; overflow:auto; }
+  /* Detailed food tracking: the "Add food" window and its scanner */
+  .ff { display:flex; flex-direction:column; gap:12px; }
+  .ff .ht-field { margin-bottom:0; }
+  .ff-main { width:100%; min-height:46px; justify-content:center; }
+  .ff-search { display:flex; gap:8px; align-items:center; }
+  .ff input, .ff textarea { width:100%; min-width:0; min-height:42px; padding:8px 12px; border:1px solid var(--line); border-radius:10px; background:var(--field); color:var(--ink); font:inherit; font-size:16px; box-sizing:border-box; }
+  .ff-search .btn { flex-shrink:0; min-height:42px; }
+  .ff-row { display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; min-height:48px; padding:8px 12px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--ink); font:inherit; font-size:14px; text-align:left; cursor:pointer; }
+  .ff-row:hover { background:var(--acc-soft); }
+  .ff-row span { min-width:0; overflow-wrap:anywhere; } .ff-row small { display:block; font-size:11.5px; color:var(--ink2); } .ff-row > small { flex-shrink:0; text-align:right; }
+  .ff-label { font-size:12px; color:var(--ink2); margin-bottom:-6px; }
+  .ff-type { align-self:flex-start; min-height:36px; } .ff-credit { margin:0; font-size:11px; }
+  .ff-name { font-size:16px; font-weight:500; overflow-wrap:anywhere; }
+  .ff-tight { margin:-4px 0 0; }
+  .ff-amount, .ff-as { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+  .ff .seg button { min-height:34px; padding:4px 12px; } .ff .ff-grams { width:110px; text-align:right; } .ff-as input { flex:1; }
+  .ff .dose-ctl button { min-width:38px; min-height:38px; }
+  .ff-facts { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:6px; padding:10px 12px; border-radius:12px; background:var(--bg2); }
+  .ff-facts small { display:block; font-size:11px; color:var(--ink2); } .ff-facts b { font-weight:600; font-variant-numeric:tabular-nums; }
+  .ff-more summary { font-size:13px; cursor:pointer; color:var(--ink2); } .ff-more ul { list-style:none; margin:8px 0 0; padding:0; }
+  .ff-more li { display:flex; justify-content:space-between; font-size:13px; padding:4px 0; border-bottom:1px solid var(--line2); }
+  .ff-foot { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; } .ff-foot a { color:inherit; } .ff-foot .hint { margin:0; font-size:11px; }
+  .ff-two { display:grid; grid-template-columns:2fr 1fr; gap:10px; } .ff-nums { display:grid; grid-template-columns:repeat(auto-fill, minmax(120px, 1fr)); gap:10px; }
+  .ff-portion { display:block; font-size:11.5px; color:var(--ink2); }
+  .ff-mode { display:block; width:100%; padding:14px; border:1px solid var(--line); border-radius:14px; background:var(--card); color:var(--ink); font:inherit; text-align:left; cursor:pointer; }
+  .ff-mode b { font-weight:500; font-size:15px; } .ff-mode small { display:block; margin-top:3px; font-size:13px; color:var(--ink2); }
+  .ff-mode.on { border-color:var(--ink); box-shadow:0 0 0 1px var(--ink), 0 0 12px var(--glow); }
+  .scan-view { position:relative; border-radius:16px; overflow:hidden; background:#000; aspect-ratio:4/3; } .scan-view video { width:100%; height:100%; object-fit:cover; display:block; }
+  .scan-aim { position:absolute; inset:24% 8%; border:2px solid rgba(255,255,255,.9); border-radius:14px; box-shadow:0 0 0 999px rgba(0,0,0,.35); pointer-events:none; }
+  .scan-tip { position:absolute; left:12px; right:12px; bottom:10px; text-align:center; color:#fff; font-size:13px; pointer-events:none; }
+  .scan-tools { position:absolute; top:10px; right:10px; display:flex; gap:6px; } .scan-tools button { min-height:44px; min-width:44px; padding:0 12px; border-radius:12px; border:1px solid rgba(255,255,255,.35); background:rgba(0,0,0,.55); color:#fff; font:inherit; font-size:13px; cursor:pointer; }
   /* symptoms: link line under a ticked one, trigger chips */
   .check li.sym-why { padding:0 0 6px 34px; cursor:default; border:0; background:none; min-height:0; }
   .sym-link { font-size:12px; color:var(--mute); text-align:left; padding:0; display:block; }
