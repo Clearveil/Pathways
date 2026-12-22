@@ -102,6 +102,7 @@ discussed), first as a web app, then possibly as an app-store app.
   12. phone_in_one_place
   13. own_measures
   14. symptoms_bowel_diagnoses
+  15. delete_unused_symptoms
 - **Insights timing:** starts, stops and dose changes are judged on weeks 2-3
   after vs the two weeks before; the first week is shown as settling. Report
   findings use the report's dates plus a two-week lead-in, read as of its end
@@ -129,6 +130,32 @@ discussed), first as a web app, then possibly as an app-store app.
 - **Still to do by the owner:** turn on Supabase leaked password protection
   (Authentication → Sign In / Providers → Email). Supabase Auth Site URL is
   set to https://www.trackpathways.app.
+
+### Safe point: `before-food-database` (2026-12-21)
+
+A git tag on the last version before the food and supplement database. The
+app was live and working, with migrations 1 to 15 applied.
+
+To go back:
+
+1. **Live site first:** in Vercel, Deployments, find the one for commit
+   `ecaa6b5` (same app as the tag) and choose Instant Rollback. After a
+   rollback Vercel stops putting new pushes live by itself, so finish
+   step 2, then promote the new deployment.
+2. **Code:** `git revert --no-edit before-food-database..main`, build, push.
+   This undoes the work with new commits, so the attempt is still there to
+   learn from. Don't reset or force-push `main`.
+3. **Database:** a code rollback doesn't touch it. Leave new tables and
+   columns where they are; the old app ignores them.
+
+Rules for the food work, so that stays true:
+
+- Build on the `food-database` branch. `main` stays as it is until the
+  owner says to go live.
+- Database changes only add things. Never rename, drop or repurpose
+  anything the tagged version reads or writes.
+- Before the first live database change, the owner exports a backup (the
+  free Supabase plan makes none).
 
 ## 5. Setting up a fresh machine
 
