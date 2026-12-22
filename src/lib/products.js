@@ -52,15 +52,24 @@ const tidy = (s) => String(s || "").replace(/\s+/g, " ").trim();
 // { source, link, barcode, kind, name, brand, serving, per, nutrients, contents, ingredients, allergens }
 const OFF_FIELDS = "code,product_name,product_name_en,brands,serving_size,ingredients_text,ingredients_text_en,allergens_tags,nutriments";
 const list = (v) => (Array.isArray(v) ? v : String(v || "").split(","));
+// Volunteers sometimes type milligrams into a grams box, which makes a can of
+// cola hold 46 g of sodium. More than this in 100 g can't be right, so it's
+// treated as not listed. Set well above electrolyte powders and vitamin
+// drinks, which really are high. A liquid can't hold as much as a powder.
+const MOST = { sodiumMg: 40000, potassiumMg: 25000, calciumMg: 40000, magnesiumMg: 20000, ironMg: 1000, zincMg: 1500, cholesterolMg: 4000 };
+export const possible = (n, serving) => {
+  const liquid = /\d\s*(ml|fl\.?\s*oz)\b/i.test(serving || "");
+  return Object.fromEntries(Object.entries(n).filter(([k, v]) => !(v > (MOST[k] ?? Infinity) / (liquid ? 4 : 1))));
+};
 function offShape(p, code) {
   const n = p.nutriments || {}, g = (k) => num(n[k + "_100g"]);
   const x = (k, times) => { const v = g(k); return v == null ? null : Math.round(v * times * 100) / 100; };   // they store everything in grams
   return {
     source: "Open Food Facts", link: `https://world.openfoodfacts.org/product/${code}`, barcode: code, kind: "food",
     name: tidy(p.product_name || p.product_name_en), brand: list(p.brands).map((b) => tidy(b.replace(/^xx:/, "").replace(/-/g, " "))).filter(Boolean)[0] || "", serving: tidy(p.serving_size), per: "100 g",
-    nutrients: only({ calories: g("energy-kcal"), protein: g("proteins"), carbs: g("carbohydrates"), fat: g("fat"), fiber: g("fiber"), sugar: g("sugars"), addedSugar: g("added-sugars"), satFat: g("saturated-fat"), transFat: g("trans-fat"),
+    nutrients: possible(only({ calories: g("energy-kcal"), protein: g("proteins"), carbs: g("carbohydrates"), fat: g("fat"), fiber: g("fiber"), sugar: g("sugars"), addedSugar: g("added-sugars"), satFat: g("saturated-fat"), transFat: g("trans-fat"),
       cholesterolMg: x("cholesterol", 1e3), sodiumMg: x("sodium", 1e3), potassiumMg: x("potassium", 1e3), calciumMg: x("calcium", 1e3), ironMg: x("iron", 1e3), magnesiumMg: x("magnesium", 1e3), zincMg: x("zinc", 1e3), vitaminCMg: x("vitamin-c", 1e3),
-      vitaminAUg: x("vitamin-a", 1e6), vitaminDUg: x("vitamin-d", 1e6), b12Ug: x("vitamin-b12", 1e6), folateUg: x("vitamin-b9", 1e6) }),
+      vitaminAUg: x("vitamin-a", 1e6), vitaminDUg: x("vitamin-d", 1e6), b12Ug: x("vitamin-b12", 1e6), folateUg: x("vitamin-b9", 1e6) }), p.serving_size),
     contents: [], ingredients: tidy(p.ingredients_text_en || p.ingredients_text), allergens: list(p.allergens_tags).filter(Boolean).map((a) => a.replace(/^\w\w:/, "").replace(/-/g, " ")),
   };
 }

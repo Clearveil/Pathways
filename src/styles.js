@@ -351,7 +351,7 @@ export const css = `
   .ff-amount, .ff-as { display:flex; align-items:center; justify-content:space-between; gap:10px; }
   .ff .seg button { min-height:34px; padding:4px 12px; } .ff .ff-grams { width:110px; text-align:right; } .ff-as input { flex:1; }
   .ff .dose-ctl button { min-width:38px; min-height:38px; }
-  .ff-facts { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:6px; padding:10px 12px; border-radius:12px; background:var(--bg2); }
+  .ff-facts { display:grid; grid-template-columns:repeat(auto-fit, minmax(60px,1fr)); gap:6px; padding:10px 12px; border-radius:12px; background:var(--bg2); }
   .ff-facts small { display:block; font-size:11px; color:var(--ink2); } .ff-facts b { font-weight:600; font-variant-numeric:tabular-nums; }
   .ff-more summary { font-size:13px; cursor:pointer; color:var(--ink2); } .ff-more ul { list-style:none; margin:8px 0 0; padding:0; }
   .ff-more li { display:flex; justify-content:space-between; font-size:13px; padding:4px 0; border-bottom:1px solid var(--line2); }
@@ -361,6 +361,15 @@ export const css = `
   .ff-mode { display:block; width:100%; padding:14px; border:1px solid var(--line); border-radius:14px; background:var(--card); color:var(--ink); font:inherit; text-align:left; cursor:pointer; }
   .ff-mode b { font-weight:500; font-size:15px; } .ff-mode small { display:block; margin-top:3px; font-size:13px; color:var(--ink2); }
   .ff-mode.on { border-color:var(--ink); box-shadow:0 0 0 1px var(--ink), 0 0 12px var(--glow); }
+  .ff-cals { display:flex; align-items:flex-start; gap:10px; padding:4px 2px; font-size:14px; cursor:pointer; } .ff .ff-cals input { width:20px; min-height:20px; height:20px; margin:0; flex-shrink:0; accent-color:var(--ink); } .ff-cals small { display:block; font-size:12px; color:var(--ink2); }
+  /* the day's macros, attached to the bottom of the Food card */
+  .nutri { margin:14px -18px -16px; border-top:1px solid var(--line); border-radius:0 0 13px 13px; background:var(--bg2); overflow:hidden; }
+  .nutri-none { margin:0; padding:11px 18px; font-size:12.5px; }
+  .nutri-top { display:flex; align-items:center; gap:10px; width:100%; min-height:54px; padding:9px 18px; border:0; background:none; color:var(--ink); font:inherit; text-align:left; cursor:pointer; }
+  .nutri-top > span { flex:1; min-width:0; } .nutri-top small { display:block; font-size:11px; color:var(--ink2); } .nutri-top b { font-size:14px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .nutri-top svg { flex-shrink:0; color:var(--ink2); transition:transform .15s; } .nutri-top svg.up { transform:rotate(180deg); }
+  .nutri-all { display:flex; flex-direction:column; gap:10px; padding:4px 18px 14px; } .nutri-all ul { list-style:none; margin:0; padding:0; } .nutri-all .ff-label { margin:4px 0 -6px; } .nutri-all .hint { margin:0; font-size:12px; } .nutri-all .ht-link { align-self:flex-start; min-height:36px; padding:0; }
+  .nutri-all li { display:flex; align-items:baseline; justify-content:space-between; gap:12px; padding:6px 0; font-size:13.5px; border-bottom:1px solid var(--line2); } .nutri-all li small { margin-left:8px; font-size:11.5px; color:var(--ink2); } .nutri-all li b { font-weight:600; font-variant-numeric:tabular-nums; }
   .scan-view { position:relative; border-radius:16px; overflow:hidden; background:#000; aspect-ratio:4/3; } .scan-view video { width:100%; height:100%; object-fit:cover; display:block; }
   .scan-aim { position:absolute; inset:24% 8%; border:2px solid rgba(255,255,255,.9); border-radius:14px; box-shadow:0 0 0 999px rgba(0,0,0,.35); pointer-events:none; }
   .scan-tip { position:absolute; left:12px; right:12px; bottom:10px; text-align:center; color:#fff; font-size:13px; pointer-events:none; }

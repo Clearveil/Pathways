@@ -9,6 +9,8 @@ export const KEY = "health-tracker-v1";
 export const iso = (d) => { const x = new Date(d); return `${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,"0")}-${String(x.getDate()).padStart(2,"0")}`; };
 export const today = () => iso(new Date());
 export const addDays = (ds, n) => { const d = new Date(ds + "T12:00:00"); d.setDate(d.getDate() + n); return iso(d); };
+// Why saving an account setting didn't work, in plain words.
+export const saveProblem = (e) => (/fetch|network|load failed|not signed in/i.test(e?.message || "") ? "This needs a connection. Try again when you're back online." : e?.message || "Couldn't save that.");
 export const uid = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2, 9));
 export const SCHEMA = 2;
 export const EMPTY = { schema: SCHEMA, entries: [], foods: [], interventions: [], meals: [], workouts: [], measures: [], symptoms: [], products: [], doseChanges: [] };

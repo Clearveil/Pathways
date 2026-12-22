@@ -19,8 +19,11 @@ back on return. (Names are a suggestion; the owner can still change them.)
 
 ## Decisions
 
-- **Nutrition is quiet.** One small line on the Food card, tap to open. No
+- **Nutrition is quiet.** One small strip on the Food card, tap to open. No
   goals, no "calories left", never "deficient".
+- **Calories are hidden unless turned on**, everywhere, not just the strip.
+  Asked for by the owner: seeing them makes some people overthink eating.
+  They're still saved quietly, so turning them on later shows past days.
 - **All three ways of eating:** scan packaged food, search plain foods, save
   meals that are made often.
 - **Product not found:** type it in; only a name is required. Reading a
@@ -114,11 +117,12 @@ small server function, so keys stay out of the app.
    the owner's phone, stop and rethink before building on it.
    **Passed on Dec 21 2026:** the owner tried it on their iPhone and it
    "worked great", apart from Amazon stickers (below).
-1. **Food scanning (built on the branch Dec 21 2026, not live yet;
-   the `food_products` database change was applied to the live database the
-   same day, after a full verified backup kept outside the repo).** The Simple / Detailed switch, scan, look up, type in
+1. **Food scanning (live Dec 21 2026,** after a full verified backup kept
+   outside the repo**).** The Simple / Detailed switch, scan, look up, type in
    what's missing, saved products.
-2. **Plain foods, saved meals, nutrition panel**, and nutrients in Trends.
+2. **Plain foods, saved meals**, and nutrients in Trends. The nutrition
+   panel is already live: a strip attached to the bottom of the Food card
+   with the day's macros, and a tap opens everything else.
 3. **Supplement scanning.** Fills in an Index item: name, amount per
    serving, ingredients.
 4. **Ingredients in insights** ("worse in the week after foods with X").

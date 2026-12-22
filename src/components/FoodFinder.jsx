@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import Modal from "./Modal.jsx";
 import { uid, now } from "../lib/utils.js";
 import { lookup, searchFoods } from "../lib/products.js";
-import { NUTRIENTS, activeProducts, productByCode, fullName, gramsIn, looksOff, perServing, portionOfProduct } from "../lib/nutrition.js";
+import { NUTRIENTS, activeProducts, productByCode, fullName, gramsIn, looksOff, perServing, portionOfProduct, showAmount } from "../lib/nutrition.js";
 
 const Scanner = lazy(() => import("./Scanner.jsx"));   // only loaded when someone scans
 
@@ -11,11 +11,12 @@ const Scanner = lazy(() => import("./Scanner.jsx"));   // only loaded when someo
 // saved until "Log it". Simple mode never opens this.
 
 const FORM = ["calories", "protein", "carbs", "fat", "fiber", "sugar", "sodiumMg"].map((k) => NUTRIENTS.find((n) => n.key === k));
-const show = (v, unit) => (v == null ? "—" : `${v >= 100 ? Math.round(v) : Math.round(v * 10) / 10}${unit ? ` ${unit}` : ""}`);
 const blank = (codes = [], name = "") => ({ id: "", name, brand: "", codes, serving: "", servingGrams: null, per: "serving", nutrients: {}, ingredients: "", allergens: [], source: "", sourceLink: "", archivedAt: "" });
 const fromFound = (p, codes) => ({ ...blank([...new Set([p.barcode, ...codes].filter(Boolean))], p.name), brand: p.brand, serving: p.serving, servingGrams: gramsIn(p.serving), per: "100 g", nutrients: p.nutrients, ingredients: p.ingredients, allergens: p.allergens, source: p.source, sourceLink: p.link });
 
-export default function FoodFinder({ data, onLog, onLogText, onClose }) {
+// Calories are off unless asked for (showCalories). They're still saved
+// quietly, so turning them on later has something to show.
+export default function FoodFinder({ data, showCalories, onLog, onLogText, onClose }) {
   const [step, setStep] = useState("home");       // home | scan | wait | pick | missing | results | form
   const [q, setQ] = useState("");
   const [p, setP] = useState(null);               // the product being logged (id "" until saved)
@@ -79,7 +80,7 @@ export default function FoodFinder({ data, onLog, onLogText, onClose }) {
         <button type="button" className="btn ff-main" onClick={scan}>Scan a barcode</button>
         {searchBox(false)}
         {term && <button type="button" className="ff-row" onClick={() => onLogText(q.trim())}><span>Just log “{q.trim()}”<small>No details, like Simple mode</small></span></button>}
-        {saved.length > 0 && <><span className="ff-label">{term ? "Yours" : "Recent"}</span>{saved.map((x) => <Row key={x.id} x={x} onClick={() => choose(x)} />)}</>}
+        {saved.length > 0 && <><span className="ff-label">{term ? "Yours" : "Recent"}</span>{saved.map((x) => <Row key={x.id} x={x} cals={showCalories} onClick={() => choose(x)} />)}</>}
         <button type="button" className="ht-link ff-type" onClick={typeIn}>Type in a food with its nutrition</button>
       </div>}
 
@@ -105,19 +106,19 @@ export default function FoodFinder({ data, onLog, onLogText, onClose }) {
       {step === "results" && <div className="ff">
         {searchBox(false)}
         {!results.length && <p className="hint" style={{ margin: 0 }}>Nothing found. Fewer words sometimes helps.</p>}
-        {results.map((x, k) => <Row key={k} x={x} onClick={() => choose(fromFound(x, []))} />)}
+        {results.map((x, k) => <Row key={k} x={x} cals={showCalories} onClick={() => choose(fromFound(x, []))} />)}
         <button type="button" className="ht-link ff-type" onClick={typeIn}>None of these: type it in</button>
         {results.length > 0 && <p className="hint ff-credit">© Open Food Facts contributors</p>}
       </div>}
 
-      {step === "pick" && <Pick p={p} onEdit={() => go("form")} onLog={onLog} />}
-      {step === "form" && <ProductForm start={p} onCancel={() => (p.name && (p.id || p.source) ? go("pick") : go("home"))} onDone={(x) => { setP(x); go("pick"); }} />}
+      {step === "pick" && <Pick p={p} cals={showCalories} onEdit={() => go("form")} onLog={onLog} />}
+      {step === "form" && <ProductForm start={p} cals={showCalories} onCancel={() => (p.name && (p.id || p.source) ? go("pick") : go("home"))} onDone={(x) => { setP(x); go("pick"); }} />}
     </Modal>
   );
 }
 
-const Row = ({ x, onClick }) => {
-  const one = perServing(x), cal = (one || x.nutrients).calories;
+const Row = ({ x, cals, onClick }) => {
+  const one = perServing(x), cal = cals ? (one || x.nutrients).calories : null;
   return <button type="button" className="ff-row" onClick={onClick}>
     <span>{x.name}<small>{[x.brand, x.serving].filter(Boolean).join(" · ") || "No serving listed"}</small></span>
     {cal != null && <small>{Math.round(cal)} cal per {one ? "serving" : x.per}</small>}
@@ -129,7 +130,7 @@ const Row = ({ x, onClick }) => {
 export const drinkSized = (s) => Number(/(\d+(?:\.\d+)?)\s*ml\b/i.exec(s)?.[1]) >= 100 || /\d\s*fl\.?\s*oz\b|\bbottle\b/i.test(s);
 
 // What it is, how much of it, and which list it goes on.
-function Pick({ p, onEdit, onLog }) {
+function Pick({ p, cals, onEdit, onLog }) {
   const [unit, setUnit] = useState("servings"), [n, setN] = useState(1), [grams, setGrams] = useState(p.servingGrams ? String(p.servingGrams) : "100");
   const [as, setAs] = useState(drinkSized(p.serving) ? "drink" : "food"), [meal, setMeal] = useState("");
   const g = Number(grams), okAmount = unit === "servings" || (g > 0 && g <= 10000);
@@ -149,11 +150,11 @@ function Pick({ p, onEdit, onLog }) {
           : <input type="number" inputMode="decimal" min="0" step="any" value={grams} onChange={(e) => setGrams(e.target.value)} aria-label="Grams" className="ff-grams" />}
       </div>
       {unit === "servings" && <p className="hint ff-tight">1 serving is {p.serving || (p.servingGrams ? `${p.servingGrams} g` : "whatever you call one; its size isn't listed")}</p>}
-      <div className="ff-facts">{NUTRIENTS.filter((x) => x.main).map((x) => <span key={x.key}><small>{x.label}</small><b>{show(nut[x.key], x.unit)}</b></span>)}</div>
+      <div className="ff-facts">{NUTRIENTS.filter((x) => x.main && (cals || x.key !== "calories")).map((x) => <span key={x.key}><small>{x.label}</small><b>{showAmount(nut[x.key], x.unit)}</b></span>)}</div>
       {none && <p className="hint ff-tight">{!listed ? "No nutrition listed for this one. You can log it anyway." : unit === "servings" ? "Nobody listed what a serving weighs, so switch to grams to see its nutrition. You can log it either way." : "Its nutrition is per serving and nobody listed what one weighs, so use servings to see it."}</p>}
-      {looksOff(p) && <p className="warn ff-tight">These numbers don't add up. Check them against the package.</p>}
+      {looksOff(cals ? p : { ...p, nutrients: { ...p.nutrients, calories: undefined } }) && <p className="warn ff-tight">These numbers don't add up. Check them against the package.</p>}
       {(more.length > 0 || p.ingredients) && <details className="ff-more"><summary>More</summary>
-        {more.length > 0 && <ul>{more.map((x) => <li key={x.key}><span>{x.label}</span><span>{show(nut[x.key], x.unit)}</span></li>)}</ul>}
+        {more.length > 0 && <ul>{more.map((x) => <li key={x.key}><span>{x.label}</span><span>{showAmount(nut[x.key], x.unit)}</span></li>)}</ul>}
         {p.ingredients && <p className="hint">Ingredients: {p.ingredients}</p>}
         {p.allergens.length > 0 && <p className="hint">Allergens listed: {p.allergens.join(", ")}</p>}
       </details>}
@@ -170,7 +171,8 @@ function Pick({ p, onEdit, onLog }) {
 
 // Labels give nutrition per serving, so that's how it's typed. Only the name
 // is needed. A box left empty means "not known", never 0.
-function ProductForm({ start, onCancel, onDone }) {
+function ProductForm({ start, cals, onCancel, onDone }) {
+  const boxes = FORM.filter((x) => cals || x.key !== "calories");
   const asServing = perServing(start), basis = asServing ? "serving" : "100 g", from = asServing || start.nutrients;
   const [f, setF] = useState({ name: start.name, brand: start.brand, serving: start.serving, grams: start.servingGrams ? String(start.servingGrams) : "", ingredients: start.ingredients });
   const [n, setN] = useState(Object.fromEntries(FORM.map((x) => [x.key, from[x.key] != null ? String(from[x.key]) : ""])));
@@ -180,7 +182,7 @@ function ProductForm({ start, onCancel, onDone }) {
     e.preventDefault();
     if (!f.name.trim()) return setErr("Give it a name first.");
     const nutrients = { ...from };
-    for (const x of FORM) { const v = n[x.key].trim(); if (!v) { delete nutrients[x.key]; continue; } const num = Number(v); if (!(num >= 0 && num <= 1000000)) return setErr(`${x.label} needs to be a number.`); nutrients[x.key] = num; }
+    for (const x of boxes) { const v = n[x.key].trim(); if (!v) { delete nutrients[x.key]; continue; } const num = Number(v); if (!(num >= 0 && num <= 1000000)) return setErr(`${x.label} needs to be a number.`); nutrients[x.key] = num; }
     const g = f.grams.trim() ? Number(f.grams) : gramsIn(f.serving);
     if (f.grams.trim() && !(g > 0 && g <= 10000)) return setErr("The serving weight needs to be a number of grams.");
     onDone({ ...start, name: f.name.trim().slice(0, 160), brand: f.brand.trim().slice(0, 120), serving: f.serving.trim().slice(0, 80), servingGrams: g || null, per: basis, nutrients, ingredients: f.ingredients.trim().slice(0, 6000), source: start.source && !/edited/.test(start.source) ? `${start.source}, edited` : start.source });
@@ -195,7 +197,7 @@ function ProductForm({ start, onCancel, onDone }) {
       </div>
       <span className="ff-label">Nutrition per {basis === "serving" ? "serving" : "100 g"}</span>
       <p className="hint ff-tight">Fill in what you want. Empty means not known, not zero.</p>
-      <div className="ff-nums">{FORM.map((x) => <label key={x.key} className="ht-field">{x.label}{x.unit && ` (${x.unit})`}<input type="number" inputMode="decimal" min="0" step="any" value={n[x.key]} onChange={(e) => { const v = e.target.value; setErr(""); setN((o) => ({ ...o, [x.key]: v })); }} /></label>)}</div>
+      <div className="ff-nums">{boxes.map((x) => <label key={x.key} className="ht-field">{x.label}{x.unit && ` (${x.unit})`}<input type="number" inputMode="decimal" min="0" step="any" value={n[x.key]} onChange={(e) => { const v = e.target.value; setErr(""); setN((o) => ({ ...o, [x.key]: v })); }} /></label>)}</div>
       <label className="ht-field">Ingredients <span className="hint">Optional</span><textarea value={f.ingredients} onChange={set("ingredients")} rows={3} maxLength={6000} /></label>
       {err && <p className="warn">{err}</p>}
       <div className="day-actions"><button type="submit" className="btn sm">Next</button><button type="button" className="ht-link" onClick={onCancel}>Back</button></div>

@@ -106,6 +106,24 @@ export function looksOff(p) {
   return known && n.calories != null && Math.abs(est - cal) > Math.max(120, est * 0.5);
 }
 
+export const showAmount = (v, unit) => (v == null ? "—" : `${v >= 100 ? Math.round(v) : Math.round(v * 10) / 10}${unit ? ` ${unit}` : ""}`);
+
+// A day added up from the nutrition saved with each food and drink.
+//   totals  { key: { value, from } }   from = how many logged things list it
+//   known   things with any nutrition    logged  everything eaten or drunk
+// A nutrient nobody listed has no total, rather than 0.
+export function dayNutrition(entry) {
+  const things = [...(entry?.extras || []), ...(entry?.drinks || [])], totals = {};
+  let known = 0;
+  for (const x of things) {
+    const nut = cleanNutrients(x.nut), keys = Object.keys(nut);
+    if (!keys.length) continue;
+    known += 1;
+    for (const k of keys) { const t = (totals[k] ||= { value: 0, from: 0 }); t.value += nut[k] * (x.qty || 1); t.from += 1; }
+  }
+  return { totals, known, logged: things.length + (entry?.meals || []).length };
+}
+
 // The product details travel with a logged food only while it's still that
 // food: retyping the name to something else drops them.
 export const PRODUCT_FIELDS = ["productId", "portion", "nut"];

@@ -58,6 +58,7 @@ and confirm before anything irreversible.
 - Day ratings: energy, inflammation, mental clarity and stress, all stored as their own columns.
 - An activity's intensity sets the day's activity level automatically using the hardest activity done, not a sum. The app only raises it, and a manual choice stands.
 - Trends (redesigned Dec 21 2026, owner picked from a design canvas): one measure at a time by default, chosen from a sideways-scrolling bar with no scrollbar (chevrons at the edges) that also holds custom fields; "All" on that bar shows every line on one chart, each switchable; a layout switch shows small charts instead. Lines are 5-day averages with each day as a faint dot. "What changed in this range" sits under every layout. Range is a dropdown.
+- Food tracking has two modes (Dec 21 2026): Simple, the default, is the original Food card and must stay that way; Detailed adds scanning, lookups and the day's macros. Calories are hidden unless the person turns them on. Plan and next stages: `docs/food-database-plan.md`.
 - Insights compare test windows, taken vs missed, and 2-week before/after for any start or stop.
 - Data integrity: a database-level change log, archive instead of delete, and past plans are kept. Reports for doctors were built on top.
 - Signup has an optional phone field with a separate, unchecked-by-default marketing checkbox. Profiles are locked so users can't change their own plan.

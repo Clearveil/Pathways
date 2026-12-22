@@ -816,3 +816,12 @@ create trigger t_products before update on public.products for each row execute 
 alter table public.profiles
   add column food_mode text not null default 'simple' check (food_mode in ('simple','detailed'));
 grant update (food_mode) on public.profiles to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Migration `food_show_calories` (2026-12-21).
+-- ---------------------------------------------------------------------------
+-- Calories stay hidden in Detailed food tracking unless the person turns
+-- them on. Seeing them makes some people overthink what they eat.
+alter table public.profiles
+  add column show_calories boolean not null default false;
+grant update (show_calories) on public.profiles to authenticated;

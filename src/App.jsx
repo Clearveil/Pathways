@@ -308,6 +308,13 @@ function HealthTracker({ session, onDeleted }) {
   const toggleTheme = async () => { const n = !dark; setDark(n); try { await store.pref("theme", n ? "dark" : "light"); } catch (e) {} };
   // Phone & texts: optional number, and a separate opt-in for marketing
   // texts. Consent time is recorded when it's turned on, cleared when off.
+  // Food tracking settings live on the account, so every device agrees.
+  const saveFoodSetting = async (patch) => {
+    await store.updateProfile(patch);
+    const p = { ...profile, ...patch };
+    setProfile(p); if (!LOCAL_ONLY) offline.write(me, { profile: p });
+    setMsg("Saved"); setTimeout(() => setMsg(""), 1200);
+  };
   const openContact = () => setContact({ phone: formatPhone(profile.phone), texts: !!profile.marketing_texts, err: "" });
   const saveContact = async () => {
     const ph = normalizePhone(contact.phone);
@@ -399,7 +406,7 @@ function HealthTracker({ session, onDeleted }) {
           {openWindow ? <span>Testing <b>{openWindow.name}</b> — day {dayN}. Hold everything else steady until you call it.</span>
                       : <span className="status-line"><span className="desk-only">No open test. You're at baseline — a clean starting point for one change.</span><span className="mob-only">No open test — you're at baseline.</span></span>}
         </div>
-        {view === "day" && <Day data={data} save={save} recordDoseChange={recordDoseChange} date={date} setDate={setDate} foodMode={profile.food_mode} />}
+        {view === "day" && <Day data={data} save={save} recordDoseChange={recordDoseChange} date={date} setDate={setDate} foodMode={profile.food_mode} showCalories={!!profile.show_calories} onCalories={(show_calories) => saveFoodSetting({ show_calories })} />}
         {view === "week" && <Week data={data} date={date} setDate={setDate} goDay={goDay} />}
         {view === "month" && <Month data={data} save={save} date={date} setDate={setDate} goDay={goDay} />}
         {view === "library" && <Library data={data} save={save} recordDoseChange={recordDoseChange} openWindow={openWindow} />}
@@ -439,12 +446,7 @@ function HealthTracker({ session, onDeleted }) {
           </div>
         </Modal>
       )}
-      {foodOpen && <FoodMode current={profile.food_mode === "detailed" ? "detailed" : "simple"} onClose={() => setFoodOpen(false)} onSave={async (food_mode) => {
-        await store.updateProfile({ food_mode });
-        const p = { ...profile, food_mode };
-        setProfile(p); if (!LOCAL_ONLY) offline.write(me, { profile: p });
-        setFoodOpen(false); setMsg("Saved"); setTimeout(() => setMsg(""), 1200);
-      }} />}
+      {foodOpen && <FoodMode current={profile.food_mode === "detailed" ? "detailed" : "simple"} showCalories={!!profile.show_calories} onCalories={(show_calories) => saveFoodSetting({ show_calories })} onClose={() => setFoodOpen(false)} onSave={async (food_mode) => { await saveFoodSetting({ food_mode }); setFoodOpen(false); }} />}
       {dxOpen && <Diagnoses current={profile.diagnoses || []} onClose={() => setDxOpen(false)} onSave={async (diagnoses) => {
         await store.updateProfile({ diagnoses });
         setProfile({ ...profile, diagnoses }); setDxOpen(false); setMsg("Saved"); setTimeout(() => setMsg(""), 1200);

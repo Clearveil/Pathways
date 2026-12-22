@@ -3,6 +3,7 @@ import { today, addDays, uid, now, ACTIVITY, INT_TYPE, KIND_LABEL, activeOn, isA
 import { Trash } from "./Icons.jsx";
 import Repeat from "./Repeat.jsx";
 import FoodFinder from "./FoodFinder.jsx";
+import DayNutrition from "./DayNutrition.jsx";
 import { again, carry, sameFood, withoutProduct } from "../lib/nutrition.js";
 import { SymptomsCard } from "./Symptoms.jsx";
 import { BowelCard } from "./Bowel.jsx";
@@ -78,7 +79,7 @@ function DoseWhy({ amt, usual, unit, note, onNote, onKeep, canKeep }) {
   );
 }
 
-export default function Day({ data, save, recordDoseChange, date, setDate, foodMode = "simple" }) {
+export default function Day({ data, save, recordDoseChange, date, setDate, foodMode = "simple", showCalories = false, onCalories }) {
   const detailed = foodMode === "detailed";
   const [finding, setFinding] = useState(false);     // "Add food" window (Detailed only)
   const existing = data.entries.find((e) => e.date === date);
@@ -427,7 +428,7 @@ export default function Day({ data, save, recordDoseChange, date, setDate, foodM
   return (
     <>
       {tracking && <Measures data={data} save={save} onClose={() => setTracking(false)} />}
-      {finding && <FoodFinder data={data} onLog={logProduct} onLogText={logText} onClose={() => setFinding(false)} />}
+      {finding && <FoodFinder data={data} showCalories={showCalories} onLog={logProduct} onLogText={logText} onClose={() => setFinding(false)} />}
       <div className="ht-nav">
         <button onClick={() => setDate(addDays(date, -1))}>‹</button>
         <button onClick={() => setDate(addDays(date, 1))}>›</button>
@@ -503,6 +504,7 @@ export default function Day({ data, save, recordDoseChange, date, setDate, foodM
             </div>}
             {meals.length === 0 && !(f.extras || []).length && !addingMeal && <p className="empty" style={{ marginTop: 8 }}>Nothing logged. Add what you ate, or import a meal plan in Month view to get a checklist here.</p>}
             {meals.length > 0 && <p className="hint" style={{ marginTop: 8 }}>Check what you actually ate. Anything off-plan goes under + Add so the record matches what happened.</p>}
+            {detailed && <DayNutrition entry={f} showCalories={showCalories} onCalories={onCalories} />}
           </div>
 
           <div className="card">

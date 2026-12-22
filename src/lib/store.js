@@ -210,7 +210,7 @@ const supabaseStore = {
   // The signed-in person's profile row: plan and the like.
   async profile() {
     const userId = await requireUser();
-    const { data } = await supabase.from("profiles").select("plan, phone, marketing_texts, diagnoses, food_mode").eq("id", userId).maybeSingle();
+    const { data } = await supabase.from("profiles").select("plan, phone, marketing_texts, diagnoses, food_mode, show_calories").eq("id", userId).maybeSingle();
     return data || { plan: "free" };
   },
 
