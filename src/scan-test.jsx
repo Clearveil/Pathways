@@ -19,7 +19,7 @@ const css = `
   .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
   .view { position:relative; border-radius:18px; overflow:hidden; background:#000; aspect-ratio:4/3; } .view video { width:100%; height:100%; object-fit:cover; display:block; }
   .aim { position:absolute; inset:24% 8%; border:2px solid rgba(255,255,255,.9); border-radius:14px; box-shadow:0 0 0 999px rgba(0,0,0,.35); pointer-events:none; }
-  .tip { position:absolute; left:0; right:0; bottom:10px; text-align:center; color:#fff; font-size:13px; pointer-events:none; }
+  .tip { position:absolute; left:12px; right:12px; bottom:10px; text-align:center; color:#fff; font-size:13px; pointer-events:none; }
   .tools { position:absolute; top:10px; right:10px; display:flex; gap:6px; } .tools button { min-height:44px; min-width:44px; padding:0 12px; background:rgba(0,0,0,.55); color:#fff; border-color:rgba(255,255,255,.35); font-size:13px; }
   .facts { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; } .facts small { display:block; font-size:11px; color:var(--ink2); } .facts b { font-weight:600; }
   .bad { color:var(--bad); } .good { color:var(--good); } ul { margin:0; padding:0; list-style:none; } li { padding:8px 0; border-top:1px solid var(--line); font-size:13px; } a { color:inherit; }
@@ -39,7 +39,7 @@ function cameraProblem(e) {
 
 function Scanner({ onCode, onReady }) {
   const video = useRef(null), stream = useRef(null), track = useRef(null);
-  const [err, setErr] = useState(""), [caps, setCaps] = useState({}), [torch, setTorch] = useState(false), [zoom, setZoom] = useState(1), [slow, setSlow] = useState(false);
+  const [err, setErr] = useState(""), [caps, setCaps] = useState({}), [torch, setTorch] = useState(false), [zoom, setZoom] = useState(1), [slow, setSlow] = useState(false), [sticker, setSticker] = useState(false);
   useEffect(() => {
     let live = true, timer = null, begun = 0, frames = 0, spent = 0, seen = "", seenAt = 0;
     const canvas = document.createElement("canvas"), ctx = canvas.getContext("2d", { willReadFrequently: true });
@@ -63,7 +63,7 @@ function Scanner({ onCode, onReady }) {
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         const t = performance.now();
         let code = "";
-        try { code = await readFrame(ctx.getImageData(0, 0, canvas.width, canvas.height)); }
+        try { const r = await readFrame(ctx.getImageData(0, 0, canvas.width, canvas.height)); code = r.code; if (r.sticker && live) setSticker(true); }
         catch (e) { if (live) { setErr("The barcode reader didn't load. Check your connection and start again."); stop(); } return; }
         if (!live) return;
         frames += 1; spent += performance.now() - t;
@@ -105,7 +105,7 @@ function Scanner({ onCode, onReady }) {
         {caps.zoom && <button type="button" onClick={() => { const z = zoom === 1 ? 2 : 1; set({ zoom: z }, () => setZoom(z)); }} aria-label="Zoom">{zoom}×</button>}
         {caps.torch && <button type="button" onClick={() => set({ torch: !torch }, () => setTorch(!torch))} aria-pressed={torch}>Light</button>}
       </div>
-      <div className="tip">{slow ? "Try holding it a little further away, or more light" : "Fit the barcode in the box"}</div>
+      <div className="tip">{sticker ? "That's Amazon's own sticker. Look for the store barcode, maybe under it" : slow ? "Try holding it a little further away, or more light" : "Fit the barcode in the box"}</div>
     </div>
   );
 }

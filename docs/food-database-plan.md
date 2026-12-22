@@ -53,6 +53,20 @@ Small samples: enough to pick sources, not to promise coverage.
 - **To confirm before building on it:** USDA and NIH terms and rate limits,
   from their own pages.
 
+## Amazon stickers
+
+Things shipped by Amazon often carry its own warehouse sticker (a code like
+`X00...` with the condition, such as "New", under it), which can cover the
+store barcode. The code only means something inside Amazon, so no public
+database can look it up. The owner hit this with a supplement.
+
+- The scanner recognises the sticker, says so, and keeps looking for the
+  store barcode, which wins when both are in view.
+- It must also offer **search by name** right there, so there's always a way
+  forward. This matters most for supplements.
+- Once a person has picked the product, remember that sticker for them, so
+  the next scan of the same sticker goes straight to it.
+
 ## Privacy
 
 - Barcodes are read on the phone. The camera picture never leaves it.
@@ -86,6 +100,8 @@ Small samples: enough to pick sources, not to promise coverage.
    reader for web apps, so the app must bring its own (zxing-wasm). A bare
    test page: scan, show the product, save nothing. If scanning is poor on
    the owner's phone, stop and rethink before building on it.
+   **Passed on Dec 21 2026:** the owner tried it on their iPhone and it
+   "worked great", apart from Amazon stickers (below).
 1. **Food scanning.** The Simple / Detailed switch, scan, look up, type in
    what's missing, saved products.
 2. **Plain foods, saved meals, nutrition panel**, and nutrients in Trends.
