@@ -4,6 +4,8 @@ import { VitePWA } from "vite-plugin-pwa";
 
 // https://vite.dev/config/
 export default defineConfig({
+  // scan-test.html: a temporary scanner test page (food-database branch only).
+  build: { rollupOptions: { input: { main: "index.html", scan: "scan-test.html" } } },
   plugins: [
     react(),
     // Makes the site installable: generates the web manifest and a service
@@ -31,7 +33,8 @@ export default defineConfig({
         // The bundle is ~850 KB; the default 2 MB cap is fine, stated here so it's visible.
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
         // Never intercept Supabase traffic. Data must always be live.
-        navigateFallbackDenylist: [/^\/rest\//, /^\/auth\//],
+        navigateFallbackDenylist: [/^\/rest\//, /^\/auth\//, /^\/scan-test/],
+        globIgnores: ["**/scan-test*", "**/node_modules/**/*", "sw.js", "workbox-*.js"],
       },
     }),
   ],

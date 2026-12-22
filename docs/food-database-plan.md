@@ -35,6 +35,10 @@ back on return. (Names are a suggestion; the owner can still change them.)
 | USDA FoodData Central | Plain foods, and groceries the first one misses | Barcodes must be padded to 14 digits. Needs a free key |
 | NIH supplement labels (DSLD) | Supplements | Barcode search is exact: 30 of 31 of its own labels found by barcode. Open Food Facts had 5 of those 31. Newest labels seen were from Sep 2025 |
 
+- **Open Food Facts can be vandalised:** Cheerios' English name was "My Bff".
+  Use the general name field, and consider asking USDA first for US groceries,
+  since its data comes from the food companies.
+
 Small samples: enough to pick sources, not to promise coverage.
 
 - Open Food Facts allows 15 product lookups and 10 searches a minute, counted
