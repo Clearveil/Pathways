@@ -114,8 +114,9 @@ small server function, so keys stay out of the app.
    the owner's phone, stop and rethink before building on it.
    **Passed on Dec 21 2026:** the owner tried it on their iPhone and it
    "worked great", apart from Amazon stickers (below).
-1. **Food scanning (built on the branch Dec 21 2026, not live; the
-   `food_products` database change is not applied yet).** The Simple / Detailed switch, scan, look up, type in
+1. **Food scanning (built on the branch Dec 21 2026, not live yet;
+   the `food_products` database change was applied to the live database the
+   same day, after a full verified backup kept outside the repo).** The Simple / Detailed switch, scan, look up, type in
    what's missing, saved products.
 2. **Plain foods, saved meals, nutrition panel**, and nutrients in Trends.
 3. **Supplement scanning.** Fills in an Index item: name, amount per
