@@ -119,6 +119,26 @@ export const css = `
   .insights { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:12px; margin-top:16px; }
   .insight { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px 16px; font-size:13px; line-height:1.5; }
   .insight b { display:block; font-weight:500; margin-bottom:4px; }
+  .insight p { margin:0 0 8px; }
+  .insight p:last-child { margin-bottom:0; }
+  .insight .ins-found { font-size:15px; font-weight:500; line-height:1.3; margin-bottom:6px; }
+  .insight:has(.ins-found) > b { font-size:12px; font-weight:400; color:var(--ink2); margin-bottom:2px; }
+  .insight .ins-small { font-size:12px; color:var(--ink2); }
+  .ins-tabs { display:flex; gap:2px; margin:8px 0 2px; padding:2px; border:1px solid var(--line); border-radius:9px; background:var(--bg2); }
+  .ins-tabs button { flex:1; min-height:30px; border:0; border-radius:7px; background:none; font:inherit; font-size:12px; color:var(--ink2); cursor:pointer; }
+  .ins-tabs button.on { background:var(--card); color:var(--ink); box-shadow:0 1px 2px var(--shadow); }
+  .ins-t { width:100%; border-collapse:collapse; margin:8px 0 10px; font-variant-numeric:tabular-nums; }
+  .ins-t th,.ins-t td { padding:6px 0 6px 8px; text-align:right; font-weight:400; vertical-align:baseline; border-bottom:1px solid var(--line); }
+  .ins-t th:first-child,.ins-t td:first-child { text-align:left; padding-left:0; }
+  .ins-t thead th { font-size:12px; line-height:1.25; color:var(--ink2); vertical-align:bottom; }
+  .ins-t small { display:block; font-size:11px; font-weight:400; line-height:1.3; color:var(--ink2); }
+  .ins-t tbody tr:last-child th,.ins-t tbody tr:last-child td { border-bottom:0; }
+  .ins-t .ins-ch { font-size:12px; }
+  .ins-t .ins-ch span { font-size:13px; white-space:nowrap; }
+  .ins-t .quiet .ins-ch { color:var(--ink2); }
+  .ins-t .top th,.ins-t .top td { font-weight:600; }
+  .ins-fine summary { cursor:pointer; font-size:12px; color:var(--ink2); padding:4px 0; }
+  .ins-fine p { font-size:12px; color:var(--ink2); margin-top:4px; }
   .insight.up { border-left:3px solid var(--acc); }
   .insight.down { border-left:3px solid var(--bad); }
   .insight.flat { border-left:3px solid var(--line); }
@@ -388,6 +408,9 @@ export const css = `
   .bristol button:hover { background:var(--acc-soft); }
   .bristol b { font-size:16px; width:18px; text-align:center; }
   .bristol small { display:block; font-size:11px; color:var(--mute); }
+  .bristol em { margin-left:auto; flex-shrink:0; text-align:right; font-style:normal; font-size:12px; color:var(--ink2); }
+  .bristol em.good { color:var(--ink); font-weight:600; }
+  .bristol em small { font-weight:400; }
   .bowel-time input { max-width:150px; }
   .time-edit { width:auto; font-size:13px; padding:2px 6px; }
   .btn.on { background:var(--acc-soft); color:var(--acc-ink); }
@@ -496,10 +519,10 @@ export const css = `
   .ins-head { display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; margin:20px 0 8px; }
   .ins-head h3 { margin:0; font-size:17px; }
   .ins-group { border:1px solid var(--line); border-radius:14px; background:var(--card); margin-bottom:10px; }
-  .ins-group summary { list-style:none; cursor:pointer; display:flex; align-items:center; gap:10px; padding:12px 16px; font-size:14px; }
-  .ins-group summary::-webkit-details-marker { display:none; }
-  .ins-group summary::after { content:""; margin-left:auto; width:7px; height:7px; border-right:1.5px solid var(--mute); border-bottom:1.5px solid var(--mute); transform:rotate(45deg); transition:transform .15s; }
-  .ins-group[open] summary::after { transform:rotate(-135deg); }
+  .ins-group > summary { list-style:none; cursor:pointer; display:flex; align-items:center; gap:10px; padding:12px 16px; font-size:14px; }
+  .ins-group > summary::-webkit-details-marker { display:none; }
+  .ins-group > summary::after { content:""; margin-left:auto; width:7px; height:7px; border-right:1.5px solid var(--mute); border-bottom:1.5px solid var(--mute); transform:rotate(45deg); transition:transform .15s; }
+  .ins-group[open] > summary::after { transform:rotate(-135deg); }
   .ins-title { font-weight:500; }
   .ins-count { font-size:11px; color:var(--mute); border:1px solid var(--line); border-radius:999px; padding:1px 7px; }
   .ins-hint { margin:-4px 16px 4px; }

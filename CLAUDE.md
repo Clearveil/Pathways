@@ -60,6 +60,9 @@ and confirm before anything irreversible.
 - Trends (redesigned Dec 21 2026, owner picked from a design canvas): one measure at a time by default, chosen from a sideways-scrolling bar with no scrollbar (chevrons at the edges) that also holds custom fields; "All" on that bar shows every line on one chart, each switchable; a layout switch shows small charts instead. Lines are 5-day averages with each day as a faint dot. "What changed in this range" sits under every layout. Range is a dropdown.
 - Food tracking has two modes (Dec 21 2026): Simple, the default, is the original Food card and must stay that way; Detailed adds scanning, lookups and the day's macros. Calories are hidden unless the person turns them on. Plan and next stages: `docs/food-database-plan.md`.
 - Insights compare test windows, taken vs missed, and 2-week before/after for any start or stop.
+- Insight cards show a small table (Dec 23 2026, owner's choice): every rating, same rows in the same order, before | after | change. `buildInsights` gives each card `view` for the screen and `body` in words for reports; both come from the same numbers.
+- Bowel types carry a plain rating (1 and 7 poor, 2 and 6 not great, 3-4 healthy, 5 okay). It's what the type usually means, not a diagnosis.
+- Index items not scheduled today already appear under + Add and Repeat on the Day view. The owner doesn't want a separate "one-off" kind of Index item.
 - Data integrity: a database-level change log, archive instead of delete, and past plans are kept. Reports for doctors were built on top.
 - Signup has an optional phone field with a separate, unchecked-by-default marketing checkbox. Profiles are locked so users can't change their own plan.
 - Payments (future): Stripe Checkout on the web, with the database caching Stripe's state. 99¢ covers servers but not the owner's time.

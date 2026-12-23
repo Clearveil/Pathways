@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ComposedChart, LineChart, Line, Area, XAxis, YAxis, Tooltip, ReferenceArea, ReferenceLine, ResponsiveContainer, CartesianGrid } from "recharts";
 import { today, addDays, logged, changesOf } from "../lib/utils.js";
 import { buildInsights, GROUPS } from "../lib/insights.js";
+import InsightCard from "./InsightCard.jsx";
 import { ownMeasures, ratingOf } from "../lib/measures.js";
 
 // Trends: one measure at a time by default, picked from a bar of every
@@ -282,7 +283,7 @@ export default function Trends({ data, dark, nutrition }) {
           <summary><span className="ins-title">{g.label}</span><span className="ins-count">{g.items.length}</span></summary>
           <p className="hint ins-hint">{g.hint}</p>
           <div className="insights">
-            {g.items.map((x, i) => <div key={i} className={"insight " + x.tone}><b>{x.title}</b>{x.body}</div>)}
+            {g.items.map((x, i) => <InsightCard key={x.title + i} x={x} />)}
           </div>
         </details>
       ))}

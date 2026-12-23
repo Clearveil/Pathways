@@ -32,14 +32,14 @@ export function BowelCard({ f, date, saveEntry }) {
         <label className="ht-field bowel-time">Time <span className="hint" style={{ marginTop: -4 }}>{date === today() ? "Now, unless you change it" : "Optional"}</span>
           <input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
         </label>
-        <div className="ht-field">Type <span className="hint" style={{ marginTop: -4 }}>Tap the closest match. 3 and 4 are the usual ones.</span></div>
+        <div className="ht-field">Type <span className="hint" style={{ marginTop: -4 }}>Tap the closest match. The rating is what each type usually means, not a diagnosis.</span></div>
         <div className="bristol">
-          {BRISTOL.map((b) => <button key={b.type} type="button" onClick={() => add(b.type)}><b>{b.type}</b><span>{b.short}<small>{b.text}</small></span></button>)}
+          {BRISTOL.map((b) => <button key={b.type} type="button" onClick={() => add(b.type)}><b>{b.type}</b><span>{b.short}<small>{b.text}</small></span><em className={b.rate === "Healthy" ? "good" : ""}>{b.rate}<small>{b.means}</small></em></button>)}
         </div>
       </div>}
       {list.length > 0 && <ul className="list" style={{ marginTop: 8 }}>
         {list.map((b) => <li key={b.id}>
-          <span style={{ flex: 1 }}>Type {b.type}<span className="muted"> · {label(b.type)?.short}</span></span>
+          <span style={{ flex: 1 }}>Type {b.type}<span className="muted"> · {label(b.type)?.short} · {label(b.type)?.rate}</span></span>
           {editing === b.id
             ? <input type="time" className="time-edit" value={b.time} autoFocus onChange={(e) => setItemTime(b.id, e.target.value)} onBlur={() => setEditing(null)} aria-label="Time" />
             : <button type="button" className="ht-link" style={{ fontSize: 12 }} onClick={() => setEditing(b.id)}>{b.time ? fmt12(b.time) : "add time"}</button>}

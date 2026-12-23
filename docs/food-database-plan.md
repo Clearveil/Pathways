@@ -105,6 +105,20 @@ Name search: Open Food Facts only looks for words in the product's name, so
 "larabar carrot cake" used to find nothing. `searchFoods` now matches each
 word against the brand too, then falls back to the closest matches.
 
+## Scanning beyond the Food card (agreed Dec 23 2026, not built)
+
+- **Scan everywhere:** when adding supplements, foods and drinks in the
+  Index, and drinks on the Day view. Only with Detailed turned on; Simple
+  never shows a scan button.
+- **Scan to match:** a supplement already in the Index gets an option to link
+  it to its exact product, so its label comes with it.
+- **Nutrients from supplements, in both places:** one quiet line at the bottom
+  of Today's routine that opens a list (no preview), and a "with supplements"
+  amount beside the vitamins and minerals in the Food card's fold-out.
+- Checked: NIH labels carry amounts per serving for vitamins and minerals, but
+  in mixed units (mg, mcg, IU, mg DFE), so they need converting. Many list
+  things that aren't nutrients (monolaurin), which are shown as they are.
+
 ## Database changes (additive only)
 
 - `products`: a person's own saved products (barcode, source, name, brand,

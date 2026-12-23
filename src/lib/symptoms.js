@@ -17,15 +17,18 @@ const uid = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID() : Math.ra
 export const MAX_SYMPTOMS = 40;
 export const MAX_SYMPTOM_NAME = 40;
 
-// The Bristol stool chart, in plain words. 3 and 4 are the usual ones.
+// The Bristol stool chart, in plain words, with what each type usually means:
+// 1-2 constipation, 3-4 healthy, 6-7 diarrhea. Medical sources disagree on 5
+// (some call it normal, some loose), so it sits in between. The scale is
+// about how fast things move through, not how well food was digested.
 export const BRISTOL = [
-  { type: 1, short: "Hard lumps", text: "Separate hard lumps, hard to pass" },
-  { type: 2, short: "Lumpy", text: "Lumpy and sausage-shaped" },
-  { type: 3, short: "Cracked", text: "Sausage-shaped with cracks on the surface" },
-  { type: 4, short: "Smooth", text: "Smooth and soft, like a sausage or snake" },
-  { type: 5, short: "Soft blobs", text: "Soft blobs with clear edges" },
-  { type: 6, short: "Mushy", text: "Fluffy, mushy pieces with ragged edges" },
-  { type: 7, short: "Watery", text: "Watery, no solid pieces" },
+  { type: 1, short: "Hard lumps", text: "Separate hard lumps, hard to pass", rate: "Poor", means: "constipated" },
+  { type: 2, short: "Lumpy", text: "Lumpy and sausage-shaped", rate: "Not great", means: "a bit constipated" },
+  { type: 3, short: "Cracked", text: "Sausage-shaped with cracks on the surface", rate: "Healthy", means: "normal" },
+  { type: 4, short: "Smooth", text: "Smooth and soft, like a sausage or snake", rate: "Healthy", means: "normal" },
+  { type: 5, short: "Soft blobs", text: "Soft blobs with clear edges", rate: "Okay", means: "a bit loose" },
+  { type: 6, short: "Mushy", text: "Fluffy, mushy pieces with ragged edges", rate: "Not great", means: "loose" },
+  { type: 7, short: "Watery", text: "Watery, no solid pieces", rate: "Poor", means: "diarrhea" },
 ];
 export const bristolGroup = (t) => (t <= 2 ? "hard" : t <= 4 ? "typical" : "loose");
 
