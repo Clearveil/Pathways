@@ -105,9 +105,9 @@ discussed), first as a web app, then possibly as an app-store app.
   13. own_measures
   14. symptoms_bowel_diagnoses
   15. delete_unused_symptoms
-  16. and 17. the food products and calorie setting (see `supabase-schema.sql`)
-  18. supplement_products (written and tested Dec 23 2026; **check it has been
-      applied before putting the scanning update live**)
+  16. food_products
+  17. food_show_calories
+  18. supplement_products (applied Dec 23 2026)
 - **Insights timing:** starts, stops and dose changes are judged on weeks 2-3
   after vs the two weeks before; the first week is shown as settling. Report
   findings use the report's dates plus a two-week lead-in, read as of its end
