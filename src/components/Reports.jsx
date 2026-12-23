@@ -7,6 +7,8 @@ import { activeSensitivities } from "../lib/sensitivities.js";
 import { store } from "../lib/store.js";
 import { reportPDF, saveFile } from "../lib/pdf.js";
 import { offline } from "../lib/offline.js";
+import { showAmount } from "../lib/nutrition.js";
+import { InsightTable } from "./InsightCard.jsx";
 
 // Reports: pick a date range, create a report, print it or save it as a PDF,
 // or download the spreadsheet. Every report created is kept under "Your
@@ -165,6 +167,7 @@ function ReportArticle({ c }) {
     if (m.own) { const l = ownLine(own.indexOf(m)); return { stroke: l.tone === "ink" ? "#161616" : "#777", strokeOpacity: l.opacity, strokeWidth: l.width, strokeDasharray: l.dash }; }
     return { stroke: m.key === "energy" || m.key === "clarity" ? "#161616" : "#777", strokeOpacity: m.key === "clarity" ? 0.6 : 1, strokeWidth: LINES[m.key].w, strokeDasharray: LINES[m.key].d };
   };
+  const bm = c.version >= 2 && !!c.bowel;   // reports made before this stay as they were
   const chart = (ms) => <>
     <div className="r-chart">
       <ResponsiveContainer>
@@ -260,7 +263,7 @@ function ReportArticle({ c }) {
         <section className="r-section">
           <h2>What the data shows</h2>
           <p className="r-note">Comparisons of days with and without something, or before and after a change{c.findingsScope === "period" ? ", using days in this period (and the two weeks before it, as a baseline for changes early on)" : ""}. They show patterns in self-reported data, not causes or diagnoses.</p>
-          {macro.length > 0 && <><h3>Clear patterns</h3>{macro.map((f, k) => <div key={k} className="r-finding"><b>{f.title}</b><p>{f.body}</p></div>)}</>}
+          {macro.length > 0 && <><h3>Clear patterns</h3>{macro.map((f, k) => <Finding key={k} f={f} />)}</>}
           {micro.length > 0 && <><h3>Smaller patterns to watch</h3>{micro.map((f, k) => <div key={k} className="r-finding"><b>{f.title}</b><p>{f.body}</p></div>)}</>}
           {none.length > 0 && <><h3>Checked, no clear difference</h3><p className="r-list">{none.map((f) => f.title).join(" · ")}</p></>}
           {!macro.length && !micro.length && !none.length && <p className="r-note">Not enough logged days yet for comparisons.</p>}
@@ -272,7 +275,7 @@ function ReportArticle({ c }) {
             <thead><tr><th>Item</th><th>Amount</th><th>When</th><th>Since</th><th>Followed</th></tr></thead>
             <tbody>{c.routine.flatMap((g) => [
               <tr key={g.kind} className="r-group"><td colSpan={5}>{g.label}</td></tr>,
-              ...g.items.map((i, k) => <tr key={g.kind + k}><td>{i.name}{i.status === "testing" ? " (testing)" : ""}{i.ended ? <span className="r-muted"> · ended {fmtDay(i.ended, { month: "short", day: "numeric" })}</span> : null}</td><td>{i.amount || "—"}</td><td>{i.schedule}</td><td>{fmtDay(i.since, { month: "short", day: "numeric", year: "2-digit" })}</td><td>{i.adherence || "—"}</td></tr>),
+              ...g.items.map((i, k) => <tr key={g.kind + k}><td>{i.name}{i.status === "testing" ? " (testing)" : ""}{i.ended ? <span className="r-muted"> · ended {fmtDay(i.ended, { month: "short", day: "numeric" })}</span> : null}{i.product && <small className="r-sub">{i.product}</small>}{(i.avoid || []).map((x) => <small key={x} className="r-sub r-avoid">On the sensitivity list. {x}</small>)}</td><td>{i.amount || "—"}</td><td>{i.schedule}</td><td>{fmtDay(i.since, { month: "short", day: "numeric", year: "2-digit" })}</td><td>{i.adherence || "—"}</td></tr>),
             ])}</tbody>
           </table>
         </section>}
@@ -289,6 +292,8 @@ function ReportArticle({ c }) {
             </tbody>
           </table>
         </section>}
+
+        {c.intake && <Intake t={c.intake} />}
 
         {c.flares.length > 0 && <section className="r-section">
           <h2>Flare days</h2>
@@ -309,12 +314,13 @@ function ReportArticle({ c }) {
 
         {c.bowel && <section className="r-section">
           <h2>Bowel movements</h2>
-          <p style={{ margin: "0 0 6px" }}>{c.bowel.total} logged over {c.bowel.days} day{c.bowel.days === 1 ? "" : "s"} ({(c.bowel.total / c.bowel.days).toFixed(1)} a day){c.bowel.none ? `, including ${c.bowel.none} day${c.bowel.none === 1 ? "" : "s"} with none` : ""}.</p>
-          {c.bowel.total > 0 && <table className="r-table">
+          <p style={{ margin: "0 0 6px" }}>{c.bowel.total} logged over {c.bowel.days} day{c.bowel.days === 1 ? "" : "s"} ({(c.bowel.total / c.bowel.days).toFixed(1)} a day){c.bowel.none ? `, including ${c.bowel.none} day${c.bowel.none === 1 ? "" : "s"} with none` : ""}.{c.bowel.healthy != null && c.bowel.total > 0 ? ` ${c.bowel.healthy} of ${c.bowel.total} (${Math.round((100 * c.bowel.healthy) / c.bowel.total)}%) were a healthy type.` : ""}</p>
+          {c.bowel.total > 0 && <table className="r-table r-bowel">
             <thead><tr><th>Bristol type</th>{c.bowel.types.map((_, k) => <th key={k}>{k + 1}</th>)}</tr></thead>
-            <tbody><tr><td>Times</td>{c.bowel.types.map((n, k) => <td key={k}>{n}</td>)}</tr></tbody>
+            <tbody><tr><td>Times</td>{c.bowel.types.map((n, k) => <td key={k}>{n}</td>)}</tr>
+              {c.bowel.rates && <tr><td>Rating</td>{c.bowel.rates.map((x, k) => <td key={k} className="r-muted">{x}</td>)}</tr>}</tbody>
           </table>}
-          <p className="r-note">Bristol stool chart: 1–2 hard, 3–4 typical, 5–7 loose. Days with nothing logged are left out.</p>
+          <p className="r-note">Bristol stool chart: 1–2 hard, 3–4 typical, 5–7 loose. {c.bowel.rates ? "Ratings are what each type usually means, not a diagnosis. " : ""}Days with nothing logged are left out.</p>
         </section>}
 
         {c.lifetime && <section className="r-section">
@@ -324,16 +330,18 @@ function ReportArticle({ c }) {
             {c.lifetime.smaller ? ` ${c.lifetime.smaller} smaller one${c.lifetime.smaller === 1 ? "" : "s"} to watch.` : ""}</p>
         </section>}
 
+        <footer className="r-foot">Self-reported in Pathways. Patterns over small numbers of days are observations, not diagnoses. Full daily detail is in the spreadsheet download.</footer>
+
         <section className="r-section r-appendix">
           <h2>Daily log</h2>
-          <table className="r-table r-daily">
-            <thead><tr><th>Date</th>{core.map((m) => <th key={m.key}>{m.label === "Mental clarity" ? "Clarity" : m.label === "Inflammation" ? "Inflam." : m.label}</th>)}<th>Flare</th>{c.symptoms?.length > 0 && <th>Symptoms</th>}<th>Notes</th></tr></thead>
-            <tbody>{c.daily.filter((d) => d.energy != null).map((d) => <tr key={d.date}>
+          <div className="r-wide"><table className="r-table r-daily">
+            <thead><tr><th>Date</th>{core.map((m) => <th key={m.key}>{m.label === "Mental clarity" ? "Clarity" : m.label === "Inflammation" ? "Inflam." : m.label}</th>)}<th>Flare</th>{c.symptoms?.length > 0 && <th>Symptoms</th>}{bm && <th>Bowel type</th>}<th>Notes</th></tr></thead>
+            <tbody>{c.daily.filter((d) => d.energy != null || (c.version >= 2 && (d.symptoms.length || d.bowel.length || d.notes))).map((d) => <tr key={d.date}>
               <td>{fmtDay(d.date, { month: "short", day: "numeric" })}</td>
               {core.map((m) => <td key={m.key}>{d[m.key] ?? "—"}</td>)}
-              <td>{d.flare ? `${d.flare}/5` : ""}</td>{c.symptoms?.length > 0 && <td>{(d.symptoms || []).join(", ")}</td>}<td>{d.notes}</td>
+              <td>{d.flare ? `${d.flare}/5` : ""}</td>{c.symptoms?.length > 0 && <td>{(d.symptoms || []).join(", ")}</td>}{bm && <td>{d.bowel === "none" ? "none" : d.bowel.map((x) => x.match(/\d/)[0]).join(", ")}</td>}<td>{d.notes}</td>
             </tr>)}</tbody>
-          </table>
+          </table></div>
         </section>
 
         {own.length > 0 && <section className="r-section">
@@ -344,8 +352,45 @@ function ReportArticle({ c }) {
           </table></div>
         </section>}
 
-        <footer className="r-foot">Self-reported in Pathways. Patterns over small numbers of days are observations, not diagnoses. Full daily detail is in the spreadsheet download.</footer>
       </article>
+  );
+}
+
+// A clear pattern, with the numbers the app shows for it.
+function Finding({ f }) {
+  const v = f.view;
+  if (!v) return <div className="r-finding"><b>{f.title}</b><p>{f.body}</p></div>;
+  return (
+    <div className="r-finding">
+      <b>{f.title}</b> <span className="r-muted">{v.headline}</span>
+      <div className="r-pair">{v.tables.map((t, k) => <InsightTable key={k} t={t} className="r-table r-ins" />)}</div>
+      <p>{[v.lead, v.text, v.notes].filter(Boolean).join(" ")}</p>
+    </div>
+  );
+}
+
+// The average day's food, and what matched supplements add to it.
+function Intake({ t }) {
+  const main = t.rows.filter((r) => r.main && r.food), rest = t.rows.filter((r) => !r.main || (!r.food && r.supp)), supp = rest.some((r) => r.supp);
+  const days = (n) => `${n} day${n === 1 ? "" : "s"}`;
+  return (
+    <section className="r-section">
+      <h2>Average daily nutrition</h2>
+      {main.length > 0 ? <div className="r-tiles">{main.map((r) => (
+        <div key={r.key} className="r-tile">
+          <span className="r-tile-label">{r.label}</span>
+          <span className="r-tile-avg">{showAmount(r.food.avg, r.unit)}</span>
+          <span className="r-tile-sub">range {showAmount(r.food.min)}–{showAmount(r.food.max, r.unit)}</span>
+          <span className="r-tile-sub">over {days(r.food.days)}</span>
+        </div>))}</div>
+        : <p className="r-note">Not enough days with most of the food's nutrition logged to give an average for food. It takes at least {t.minDays}.</p>}
+      {rest.length > 0 && <table className="r-table r-nut">
+        <thead><tr><th>Nutrient</th><th>Food and drinks, a day</th><th>Days</th>{supp && <><th>Supplements, when taken</th><th>Days</th></>}</tr></thead>
+        <tbody>{rest.map((r) => <tr key={r.key}><td>{r.label}</td><td>{r.food ? showAmount(r.food.avg, r.unit) : "—"}</td><td>{r.food ? r.food.days : ""}</td>{supp && <><td>{r.supp ? showAmount(r.supp.avg, r.unit) : "—"}</td><td>{r.supp ? r.supp.days : ""}</td></>}</tr>)}</tbody>
+      </table>}
+      <p className="r-note">Food averages only use days when most of the food logged lists that nutrient, so a half-logged day doesn't read as eating little. "—" means not enough was listed, not zero. Numbers come from product labels and public food databases.
+        {t.counted.length > 0 && ` Supplement amounts are from the labels of ${t.counted.join(", ")}${t.uncounted ? `; ${t.uncounted} other${t.uncounted === 1 ? " isn't" : "s aren't"} matched to a label, so not counted` : ""}.`}</p>
+    </section>
   );
 }
 

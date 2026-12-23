@@ -34,6 +34,17 @@ export function nutrientDays(entries) {
   return out;
 }
 
+// The average day over a period, for reports. Same rule as above for which
+// days count, so a half-logged day never reads as a day of eating little.
+export const MIN_AVG = 3;            // days before an average is worth giving
+export function averageDay(entries, { calories = false } = {}) {
+  const days = nutrientDays(entries);
+  return NUTRIENTS.filter((n) => (calories || n.key !== "calories") && days[n.key]?.size >= MIN_AVG).map((n) => {
+    const v = [...days[n.key].values()];
+    return { key: n.key, avg: v.reduce((s, x) => s + x, 0) / v.length, min: Math.min(...v), max: Math.max(...v), days: v.length };
+  });
+}
+
 // The top and bottom third of someone's own days. Null when there are too
 // few, or they eat about the same amount every day.
 export function thirds(byDate) {

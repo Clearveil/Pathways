@@ -9,7 +9,23 @@ const moved = (r) => {
   const k = r.pct ? 1 : 10, d = Math.round(r.a * (r.pct ? 100 : 10)) - Math.round(r.b * (r.pct ? 100 : 10));
   return d ? `${d > 0 ? "+" : "−"}${r.pct ? Math.abs(d) : (Math.abs(d) / k).toFixed(1)}${r.pct ? "%" : ""}` : "0";
 };
+const quietRow = (r) => ["about same", "small gap", "maybe chance"].includes(r.word);
 const days = (n) => `${n} day${n === 1 ? "" : "s"}`;
+
+// The numbers side by side. Reports use it too.
+export function InsightTable({ t, className = "ins-t" }) {
+  return (
+    <table className={className}>
+      <thead><tr><td>{className === "ins-t" ? null : t.tab}</td>{t.cols.map((c, k) => <th key={k} scope="col">{c}<small>{days(t.days[k])}</small></th>)}<th scope="col">Change</th></tr></thead>
+      <tbody>{t.rows.map((r, k) => (
+        <tr key={k} className={(r.top ? "top " : "") + (quietRow(r) ? "quiet" : "")}>
+          <th scope="row">{r.label}{r.sub && <small>{r.sub}</small>}</th>
+          <td>{show(r.b, r.pct)}</td><td>{show(r.a, r.pct)}</td>
+          <td className="ins-ch">{r.word !== "about same" && <span>{moved(r)}</span>} {r.word}</td>
+        </tr>))}</tbody>
+    </table>
+  );
+}
 
 export default function InsightCard({ x }) {
   const v = x.view;
@@ -24,16 +40,7 @@ export default function InsightCard({ x }) {
       {v.tables.length > 1 && <div className="ins-tabs" role="group" aria-label="Which days">
         {v.tables.map((y, k) => <button key={k} type="button" className={at === k ? "on" : ""} aria-pressed={at === k} onClick={() => setAt(k)}>{y.tab}</button>)}
       </div>}
-      <table className="ins-t">
-        <thead><tr><td />{t.cols.map((c, k) => <th key={k} scope="col">{c}<small>{days(t.days[k])}</small></th>)}<th scope="col">Change</th></tr></thead>
-        <tbody>{t.rows.map((r, k) => {
-          const same = r.word === "about same", quiet = same || r.word === "small gap" || r.word === "maybe chance";
-          return <tr key={k} className={(r.top ? "top " : "") + (quiet ? "quiet" : "")}>
-            <th scope="row">{r.label}{r.sub && <small>{r.sub}</small>}</th>
-            <td>{show(r.b, r.pct)}</td><td>{show(r.a, r.pct)}</td>
-            <td className="ins-ch">{!same && <span>{moved(r)}</span>} {r.word}</td>
-          </tr>; })}</tbody>
-      </table>
+      <InsightTable t={t} />
       {v.text && <p>{v.text}</p>}
       {v.notes && <p className="ins-small">{v.notes}</p>}
       {v.fine && <details className="ins-fine"><summary>How sure is this?</summary><p>{v.fine}</p></details>}

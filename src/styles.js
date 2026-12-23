@@ -295,7 +295,20 @@ export const css = `
   .r-table td { border-bottom:1px solid var(--r-line); padding:4px 6px 4px 0; vertical-align:top; }
   .r-table tr { break-inside:avoid; }
   .r-group td { font-weight:600; padding-top:8px; }
+  .r-daily td:first-child { white-space:nowrap; }
+  .r-wide .r-daily th { overflow-wrap:normal; }
+  .r-daily td:last-child { min-width:90px; }
   .r-daily td:last-child { color:var(--r-mute); }
+  .r-sub { display:block; font-size:11px; color:var(--r-mute); }
+  .r-sub.r-avoid { color:var(--r-ink); }
+  .r-pair { display:grid; grid-template-columns:repeat(auto-fit, minmax(250px, 1fr)); gap:4px 24px; margin:4px 0; }
+  .r-ins th[scope=row] { font-weight:400; color:var(--r-ink); border-bottom:1px solid var(--r-line); }
+  .r-ins thead td { border-bottom:1px solid var(--r-ink); vertical-align:bottom; font-weight:600; }
+  .r-ins small { display:block; font-size:10px; font-weight:400; color:var(--r-mute); }
+  .r-ins .quiet .ins-ch { color:var(--r-mute); }
+  .r-ins .top th, .r-ins .top td { font-weight:600; }
+  .r-ins td, .r-nut td { font-variant-numeric:tabular-nums; }
+  .r-nut { margin-top:10px; }
   .r-foot { margin-top:20px; padding-top:8px; border-top:1px solid var(--r-line); font-size:11px; color:var(--r-mute); }
   @media (max-width:720px) {
     .report { padding:16px 14px; border-radius:10px; }

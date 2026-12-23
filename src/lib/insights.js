@@ -129,6 +129,9 @@ export function buildInsights(data, { asOf, nutrition } = {}) {
     const up = all.find((x) => x.g > 0), down = all.find((x) => x.g < 0);
     return real.length && up && down ? { ...top, split: { up, down } } : top;
   };
+  // Never suggests stopping or changing a medication. That's between the
+  // person and whoever prescribes it.
+  const isMed = (i) => i.type === "medication", ASK = "Don't stop or change it on your own: take this to whoever prescribes it.";
   const gap = (a, b) => gapInfo(a, b).g;
   // Same day and next day can disagree. Then the result is "mixed": named
   // as such, and never promoted to Macro.
@@ -285,7 +288,7 @@ export function buildInsights(data, { asOf, nutrition } = {}) {
     if (before.length < 5) return card({ kind: "waiting", tone: "flat", title: i.name, body: `${inside.length} days logged during, but fewer than 5 days logged before it started — no baseline to compare against. The comparison would be meaningless.` });
     const gi = gapInfo(inside, before), g = gi.g;
     const fd = flareRate(inside) - flareRate(before);
-    const v = ["A real-looking difference — worth keeping, but one window isn't proof.", "Worse than before. If nothing else changed, that's a signal to stop and see if it recovers.", "No clear difference. That's a valid result — this one probably isn't doing much either way."];
+    const v = ["A real-looking difference — worth keeping, but one window isn't proof.", isMed(i) ? `Worse than before. ${ASK}` : "Worse than before. If nothing else changed, that's a signal to stop and see if it recovers.", "No clear difference. That's a valid result — this one probably isn't doing much either way."];
     card({ kind: "compare", gi, effect: g, n: Math.min(inside.length, before.length), span: spanOf(inside), tone: toneOf(g), title: `${i.name} (${inside.length} days)`,
       view: view(gi, v, [table(inside, before, ["Before", "During"], { gi })], { lead: "Before is the two weeks before it started.", notes: Math.abs(fd) > 0.15 ? `${fd < 0 ? "Fewer" : "More"} flare days, which matters more than any single average.` : "" }),
       body: `Energy averaged ${avg(inside).toFixed(1)} during vs ${avg(before).toFixed(1)} in the two weeks before.${infTxt(inside, before)} Flare days: ${Math.round(flareRate(inside) * 100)}% vs ${Math.round(flareRate(before) * 100)}%${Math.abs(fd) > 0.15 ? (fd < 0 ? " — fewer, which matters more than any single average." : " — more, which matters more than any single average.") : "."} ${say(gi, ...v)}` });
@@ -378,7 +381,7 @@ export function buildInsights(data, { asOf, nutrition } = {}) {
     const head = `${pct}% of doses taken over the last ${last14.length} logged days.`;
     if (full.length >= 4 && missed.length >= 4) {
       const gi = gapInfo(full, missed), g = gi.g;
-      const v = ["The regimen is doing something — or the days you miss it are already bad days. Notes will tell you which.", "Days you miss things are actually better. Worth asking whether something in the stack is costing you.", "No visible difference between full and partial days."];
+      const v = ["The regimen is doing something — or the days you miss it are already bad days. Notes will tell you which.", `Days you miss things are actually better. Worth asking whether something in the stack is costing you.${data.interventions.some((i) => isMed(i) && !i.end) ? " Don't stop or change a medication on your own: ask whoever prescribes it." : ""}`, "No visible difference between full and partial days."];
       card({ kind: "compare", gi, effect: g, n: Math.min(full.length, missed.length), tone: toneOf(g), title: "Regimen",
         view: view(gi, v, [table(full, missed, ["Missed some", "Took all"], { gi })], { lead: head }),
         body: `${head} Full-regimen days average ${avg(full).toFixed(1)} energy vs ${avg(missed).toFixed(1)} on days something was missed.${infTxt(full, missed)} ${say(gi, ...v)}` });
@@ -390,7 +393,7 @@ export function buildInsights(data, { asOf, nutrition } = {}) {
       if (took.length < 4 || skip.length < 3) return;
       const ta = nextDays(took), sa = nextDays(skip);
       const gi = pickGap(gapInfo(took, skip), ta.length >= 3 && sa.length >= 3 ? gapInfo(ta, sa) : null), g = gi.g, next = gi.nextI;
-      const v = ["Missing it seems to cost you.", "You do better without it. That's worth a deliberate test — switch it off for two weeks and watch.", "Missing it doesn't seem to move anything."];
+      const v = ["Missing it seems to cost you.", isMed(i) ? `Days without it went better. ${ASK}` : "You do better without it. That's worth a deliberate test — switch it off for two weeks and watch.", "Missing it doesn't seem to move anything."];
       card({ kind: "compare", gi, mixed: gi.mixed, effect: g, n: Math.min(took.length, skip.length), tone: toneOf(g), title: `${i.name} — taken vs missed`,
         view: view(gi, v, sameNext(gi, [took, skip], [ta, sa], ["Missed", "Taken"]), { lead: `Missed ${skip.length} of ${days.length} days.` }),
         body: `Missed ${skip.length} of ${days.length} days. Energy ${avg(took).toFixed(1)} on days taken vs ${avg(skip).toFixed(1)} on days missed${next != null ? `; the following day ${avg(ta).toFixed(1)} vs ${avg(sa).toFixed(1)}` : ""}.${infTxt(took, skip)} ${say(gi, ...v)}` });
@@ -410,7 +413,7 @@ export function buildInsights(data, { asOf, nutrition } = {}) {
       if (more.length < 4 || usual.length < 4) return;
       const ma = nextDays(more), ua = nextDays(usual);
       const gi = pickGap(gapInfo(more, usual), ma.length >= 3 && ua.length >= 3 ? gapInfo(ma, ua) : null), g = gi.g, next = gi.nextI;
-      const v = ["Days with more went better.", "Days with more went worse — or you take more on days that are already bad. The why notes on those days can tell you which.", "Taking more doesn't seem to move anything."];
+      const v = [isMed(i) ? `Days with more went better. ${ASK}` : "Days with more went better.", "Days with more went worse — or you take more on days that are already bad. The why notes on those days can tell you which.", "Taking more doesn't seem to move anything."];
       card({ kind: "compare", gi, mixed: gi.mixed, effect: g, n: Math.min(more.length, usual.length), tone: toneOf(g), title: `${i.name} — more than usual vs usual dose`,
         view: view(gi, v, sameNext(gi, [more, usual], [ma, ua], ["Usual", "More"])),
         body: `More than usual on ${more.length} days, the usual dose on ${usual.length}. Energy ${avg(more).toFixed(1)} vs ${avg(usual).toFixed(1)}${next != null ? `; the following day ${avg(ma).toFixed(1)} vs ${avg(ua).toFixed(1)}` : ""}.${infTxt(more, usual)} ${say(gi, ...v)}` });
