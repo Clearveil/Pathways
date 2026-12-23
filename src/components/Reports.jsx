@@ -3,6 +3,7 @@ import { LineChart, Line, XAxis, YAxis, ResponsiveContainer, CartesianGrid } fro
 import { today, addDays, uid, localDate } from "../lib/utils.js";
 import { buildReport, reportCSV, fmtDay } from "../lib/report.js";
 import { ownLine } from "../lib/measures.js";
+import { activeSensitivities } from "../lib/sensitivities.js";
 import { store } from "../lib/store.js";
 import { reportPDF, saveFile } from "../lib/pdf.js";
 import { offline } from "../lib/offline.js";
@@ -25,6 +26,8 @@ export default function Reports({ data, me, email, diagnoses = [], isOffline = f
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [withDx, setWithDx] = useState(true);
+  const [withSens, setWithSens] = useState(true);
+  const avoids = activeSensitivities(data).map((s) => s.name);
 
   // Saved reports are kept with the offline copy, so they open with no signal.
   useEffect(() => {
@@ -42,7 +45,7 @@ export default function Reports({ data, me, email, diagnoses = [], isOffline = f
     if (isOffline) return setErr(OFFLINE);
     setErr(""); setBusy(true);
     try {
-      const content = buildReport(data, { from, to, title: title.trim(), email, diagnoses: withDx ? diagnoses : [], nutrition });
+      const content = buildReport(data, { from, to, title: title.trim(), email, diagnoses: withDx ? diagnoses : [], sensitivities: withSens ? avoids : [], nutrition });
       const r = { id: uid(), from, to, title: title.trim(), content, createdAt: new Date().toISOString() };
       await store.saveReport(r);
       setList((l) => { const next = [r, ...(l || [])]; if (me) offline.write(me, { reports: next }); return next; });
@@ -75,6 +78,7 @@ export default function Reports({ data, me, email, diagnoses = [], isOffline = f
           <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Health report" maxLength={80} />
         </label>
         {diagnoses.length > 0 && <label className="check-line"><input type="checkbox" checked={withDx} onChange={(e) => setWithDx(e.target.checked)} /> Include my diagnoses ({diagnoses.join(", ")})</label>}
+        {avoids.length > 0 && <label className="check-line"><input type="checkbox" checked={withSens} onChange={(e) => setWithSens(e.target.checked)} /> Include my food sensitivities ({avoids.join(", ")})</label>}
         {err && <p className="warn">{err}</p>}
         <button className="btn" onClick={create} disabled={busy || loggedInRange === 0}>{busy ? "Creating…" : loggedInRange === 0 ? "No logged days in this period" : "Create report"}</button>
       </div>
@@ -185,6 +189,7 @@ function ReportArticle({ c }) {
             <h1>{c.title || "Health report"}</h1>
             <p>{fmtDay(c.from)} – {fmtDay(c.to)} · {c.daysLogged} of {c.daysInRange} days logged</p>
             {c.diagnoses?.length > 0 && <p className="r-dx">Diagnoses: {c.diagnoses.join(", ")}</p>}
+            {c.sensitivities?.length > 0 && <p className="r-dx">Food sensitivities (self-reported): {c.sensitivities.join(", ")}</p>}
           </div>
           <p className="r-meta">Created {fmtDay(localDate(c.generatedAt))}{c.email ? <><br />{c.email}</> : null}</p>
         </header>

@@ -14,7 +14,7 @@ export const fmtDay = (ds, opts = { month: "short", day: "numeric", year: "numer
 
 const FIELD_TEXT = { status: "status", days: "days", times: "times", doses_per_day: "how it's taken", start_date: "start date", end_date: "end date", intensity: "intensity", dose_unit: "dose unit", name: "name", category: "category", confidence: "confidence", kind: "section", size: "usual size", type: "section", dose_note: "note" };
 
-export function buildReport(data, { from, to, title, email, diagnoses, nutrition }) {
+export function buildReport(data, { from, to, title, email, diagnoses, sensitivities, nutrition }) {
   const len = dayDiff(from, to) + 1;
   const prevTo = addDays(from, -1), prevFrom = addDays(from, -len);
   const inRange = data.entries.filter((e) => e.date >= from && e.date <= to).sort((a, b) => a.date.localeCompare(b.date));
@@ -172,6 +172,7 @@ export function buildReport(data, { from, to, title, email, diagnoses, nutrition
     daily, timeline, tests, findings, routine, foods: tol("food"), drinks: tol("drink"),
     doseChanges, offPlan, symptoms, bowel, lifetime, findingsScope: "period",
     diagnoses: (diagnoses || []).filter(Boolean),
+    sensitivities: (sensitivities || []).filter(Boolean),
   };
 }
 
