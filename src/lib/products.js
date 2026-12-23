@@ -58,7 +58,7 @@ export function servingText(qty, unit) {
 
 // ---- each source, turned into the same shape -----------------------------------
 // { source, link, barcode, kind, name, brand, serving, per, nutrients, contents, ingredients, allergens }
-const OFF_FIELDS = "code,product_name,product_name_en,brands,serving_size,ingredients_text,ingredients_text_en,allergens_tags,nutriments";
+const OFF_FIELDS = "code,product_name,product_name_en,brands,serving_size,ingredients_text,ingredients_text_en,allergens_tags,traces_tags,nutriments";
 const list = (v) => (Array.isArray(v) ? v : String(v || "").split(","));
 // Volunteers sometimes type milligrams into a grams box, which makes a can of
 // cola hold 46 g of sodium. More than this in 100 g can't be right, so it's
@@ -69,6 +69,9 @@ export const possible = (n, serving) => {
   const liquid = /\d\s*(ml|fl\.?\s*oz)\b/i.test(serving || "");
   return Object.fromEntries(Object.entries(n).filter(([k, v]) => !(v > (MOST[k] ?? Infinity) / (liquid ? 4 : 1))));
 };
+const tags = (v) => list(v).filter(Boolean).map((a) => a.replace(/^\w\w:/, "").replace(/-/g, " "));
+// Traces are kept apart by them; here they join the list the way a label says it.
+const offList = (p) => { const s = tidy(p.ingredients_text_en || p.ingredients_text), t = tags(p.traces_tags); return s && t.length && !/may contain/i.test(s) ? `${s.replace(/[.\s]+$/, "")}. May contain: ${t.join(", ")}` : s; };
 function offShape(p, code) {
   const n = p.nutriments || {}, g = (k) => num(n[k + "_100g"]);
   const x = (k, times) => { const v = g(k); return v == null ? null : Math.round(v * times * 100) / 100; };   // they store everything in grams
@@ -78,7 +81,7 @@ function offShape(p, code) {
     nutrients: possible(only({ calories: g("energy-kcal"), protein: g("proteins"), carbs: g("carbohydrates"), fat: g("fat"), fiber: g("fiber"), sugar: g("sugars"), addedSugar: g("added-sugars"), satFat: g("saturated-fat"), transFat: g("trans-fat"),
       cholesterolMg: x("cholesterol", 1e3), sodiumMg: x("sodium", 1e3), potassiumMg: x("potassium", 1e3), calciumMg: x("calcium", 1e3), ironMg: x("iron", 1e3), magnesiumMg: x("magnesium", 1e3), zincMg: x("zinc", 1e3), vitaminCMg: x("vitamin-c", 1e3),
       vitaminAUg: x("vitamin-a", 1e6), vitaminDUg: x("vitamin-d", 1e6), b12Ug: x("vitamin-b12", 1e6), folateUg: x("vitamin-b9", 1e6) }), p.serving_size),
-    contents: [], ingredients: tidy(p.ingredients_text_en || p.ingredients_text), allergens: list(p.allergens_tags).filter(Boolean).map((a) => a.replace(/^\w\w:/, "").replace(/-/g, " ")),
+    contents: [], ingredients: offList(p), allergens: tags(p.allergens_tags),
   };
 }
 export async function fromOpenFoodFacts(code) {
@@ -149,15 +152,19 @@ export async function fromUsda(code, key) {
 }
 
 const NIH = "https://api.ods.od.nih.gov/dsld/v9/";
-const nihRow = (i, parent) => { const q = i.quantity?.[0]; return { name: tidy(i.name), amount: num(q?.quantity), unit: /^np$/i.test(q?.unit || "") ? "" : tidy(q?.unit), in: parent }; };
+// "Vitamin B12" on a label is often "(as Methylcobalamin)": that form is kept.
+const formsOf = (i) => (i.forms || []).map((f) => tidy(f.name)).filter(Boolean).join(", ").slice(0, 200);
+const nihRow = (i, parent) => { const q = i.quantity?.[0]; return { name: tidy(i.name), amount: num(q?.quantity), unit: /^np$/i.test(q?.unit || "") ? "" : tidy(q?.unit), in: parent, form: formsOf(i) }; };
+// "Contains soy ingredients", "Produced on equipment that also processes milk".
+const allergyLines = (l) => (l.statements || []).filter((s) => /allerg/i.test(s.type || "")).flatMap((s) => String(s.notes || "").split(/[\r\n]+/)).map((t) => tidy(t).replace(/\.+$/, "")).filter((t) => /contain|produced|processe|manufactured|made (?:in|on)|equipment|facility/i.test(t));
 function nihShape(l, code) {
-  const s = l.servingSizes?.[0];
+  const s = l.servingSizes?.[0], others = (l.otheringredients?.ingredients || []).filter((i) => tidy(i.name)).map((i) => { const f = formsOf(i); return tidy(i.name) + (f ? ` (${f})` : ""); }).join(", ");
   return {
     source: "NIH supplement labels", link: `https://dsld.od.nih.gov/label/${l.id}`, barcode: code, kind: "supplement",
     name: tidy(l.fullName), brand: tidy(l.brandName), serving: s ? servingText(s.minQuantity, s.unit) : "", per: "serving",
     nutrients: {},
     contents: (l.ingredientRows || []).flatMap((i) => [nihRow(i, ""), ...(i.nestedRows || []).map((n) => nihRow(n, tidy(i.name)))]).filter((i) => i.name),
-    ingredients: (l.otheringredients?.ingredients || []).map((i) => tidy(i.name)).filter(Boolean).join(", "), allergens: [], offMarket: !!l.offMarket,
+    ingredients: [others, ...allergyLines(l)].filter(Boolean).join(". ").slice(0, 6000), allergens: [], offMarket: !!l.offMarket,
   };
 }
 // Search supplement labels by name. Gives names only; nihLabel reads one.

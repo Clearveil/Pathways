@@ -847,3 +847,74 @@ alter table public.foods
   add column product_id text check (char_length(product_id) <= 64);
 alter table public.interventions
   add column matches jsonb not null default '[]' check (jsonb_typeof(matches) = 'array' and jsonb_array_length(matches) <= 100);
+
+-- ---------------------------------------------------------------------------
+-- Migration `sensitivities` (2026-12-23).
+-- ---------------------------------------------------------------------------
+-- What a person avoids, checked against anything they scan. Only adds a table,
+-- so the app from before this keeps working against the same database.
+-- Removing one archives it. Nothing logged on a day depends on one, so a
+-- removed one can also be deleted for good; the change log keeps that it was.
+create table public.sensitivities (
+  user_id     uuid not null references auth.users on delete cascade,
+  id          text not null,
+  name        text not null check (char_length(btrim(name)) between 1 and 60),
+  archived_at timestamptz,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now(),
+  primary key (user_id, id)
+);
+alter table public.sensitivities enable row level security;
+create policy "sensitivities: read own" on public.sensitivities for select to authenticated using ((select auth.uid()) = user_id);
+create policy "sensitivities: add own" on public.sensitivities for insert to authenticated with check ((select auth.uid()) = user_id);
+create policy "sensitivities: change own" on public.sensitivities for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+create policy "sensitivities: delete own removed" on public.sensitivities for delete to authenticated using ((select auth.uid()) = user_id and archived_at is not null);
+revoke all on public.sensitivities from anon;
+revoke truncate on public.sensitivities from authenticated;
+create trigger t_sensitivities before update on public.sensitivities for each row execute function public.touch_updated_at();
+
+-- Same function as before, plus sensitivities in the list of what to watch.
+create or replace function public.log_changes()
+returns trigger language plpgsql security definer
+set search_path = public
+as $$
+declare
+  o jsonb; n jsonb; k text; watch text[];
+begin
+  if tg_table_name = 'interventions' then
+    watch := array['name','type','dose_amount','dose_unit','dose_note','doses_per_day','days','times','start_date','end_date','status','intensity','archived_at'];
+  elsif tg_table_name = 'foods' then
+    watch := array['name','kind','size','category','status','confidence','archived_at'];
+  elsif tg_table_name = 'measures' then
+    watch := array['name','higher_better','archived_at'];
+  elsif tg_table_name in ('symptoms','sensitivities') then
+    watch := array['name','archived_at'];
+  end if;
+
+  if tg_op = 'INSERT' then
+    n := to_jsonb(new);
+    insert into public.change_log (user_id, tbl, row_id, name, action, new_value)
+    values (new.user_id, tg_table_name, new.id, n->>'name', 'added', n - 'user_id' - 'updated_at');
+    return new;
+  elsif tg_op = 'DELETE' then
+    if not exists (select 1 from auth.users u where u.id = old.user_id) then
+      return old;  -- the account itself is being erased
+    end if;
+    o := to_jsonb(old);
+    insert into public.change_log (user_id, tbl, row_id, name, action, old_value)
+    values (old.user_id, tg_table_name, old.id, coalesce(o->>'name', o->>'date'), 'removed', o - 'user_id');
+    return old;
+  else
+    o := to_jsonb(old); n := to_jsonb(new);
+    foreach k in array watch loop
+      if (o->k) is distinct from (n->k) then
+        insert into public.change_log (user_id, tbl, row_id, name, action, field, old_value, new_value)
+        values (new.user_id, tg_table_name, new.id, n->>'name', 'changed', k, o->k, n->k);
+      end if;
+    end loop;
+    return new;
+  end if;
+end $$;
+
+create trigger t_log_sensitivities after insert or update or delete on public.sensitivities
+  for each row execute function public.log_changes();

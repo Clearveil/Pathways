@@ -108,6 +108,7 @@ discussed), first as a web app, then possibly as an app-store app.
   16. food_products
   17. food_show_calories
   18. supplement_products (applied Dec 23 2026)
+  19. sensitivities (NOT applied yet; must go in before the code is pushed)
 - **Insights timing:** starts, stops and dose changes are judged on weeks 2-3
   after vs the two weeks before; the first week is shown as settling. Report
   findings use the report's dates plus a two-week lead-in, read as of its end

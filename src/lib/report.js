@@ -87,8 +87,8 @@ export function buildReport(data, { from, to, title, email, diagnoses, nutrition
   (data.changes || []).forEach((c) => {
     const d = localDate(c.at);
     if (c.tbl === "entries" && c.action === "removed") return push(d, `Removed the log for ${fmtDay(c.name, { month: "short", day: "numeric" })}`);
-    // Editing the symptom list isn't a change to the routine; days show what was had.
-    if (c.tbl === "symptoms") return;
+    // Editing the symptom or sensitivity list isn't a change to the routine; days show what was had.
+    if (c.tbl === "symptoms" || c.tbl === "sensitivities") return;
     if (c.tbl === "measures") {
       if (c.action === "added" || (c.field === "archived_at" && !c.newValue)) return push(d, `Started tracking ${c.name}`);
       if (c.field === "archived_at") return push(d, `Stopped tracking ${c.name}`);

@@ -3,6 +3,7 @@
 import { parseDose, normUnit, fmtAmt, partsOf } from "./dose.js";
 import { cleanMeasures, cleanRatings } from "./measures.js";
 import { cleanSymptomList, cleanHad, cleanBowel } from "./symptoms.js";
+import { cleanSensitivities } from "./sensitivities.js";
 import { cleanMatches, cleanProducts } from "./nutrition.js";
 
 export const KEY = "health-tracker-v1";
@@ -13,7 +14,7 @@ export const addDays = (ds, n) => { const d = new Date(ds + "T12:00:00"); d.setD
 export const saveProblem = (e) => (/fetch|network|load failed|not signed in/i.test(e?.message || "") ? "This needs a connection. Try again when you're back online." : e?.message || "Couldn't save that.");
 export const uid = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2, 9));
 export const SCHEMA = 2;
-export const EMPTY = { schema: SCHEMA, entries: [], foods: [], interventions: [], meals: [], workouts: [], measures: [], symptoms: [], products: [], doseChanges: [] };
+export const EMPTY = { schema: SCHEMA, entries: [], foods: [], interventions: [], meals: [], workouts: [], measures: [], symptoms: [], products: [], sensitivities: [], doseChanges: [] };
 export const now = () => new Date().toISOString();
 
 // Normalizes any older saved shape forward. Every row ends up with a stable id
@@ -45,6 +46,7 @@ export function migrate(raw) {
   d.measures = cleanMeasures(d.measures, now());
   d.symptoms = cleanSymptomList(d.symptoms, now());
   d.products = cleanProducts(d.products, now());
+  d.sensitivities = cleanSensitivities(d.sensitivities, now());
   d.doseChanges = d.doseChanges || [];
   d.deleted = d.deleted || [];
   d.schema = SCHEMA;

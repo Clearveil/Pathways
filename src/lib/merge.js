@@ -4,7 +4,7 @@ import { capSymptoms } from "./symptoms.js";
 
 // Marks what just changed with the time it changed. Without it, an edit made
 // offline looks no newer than the copy it replaces, and merging drops it.
-const LISTS = ["foods", "interventions", "meals", "workouts", "measures", "symptoms", "products"];
+const LISTS = ["foods", "interventions", "meals", "workouts", "measures", "symptoms", "products", "sensitivities"];
 export function stampChanges(prev, next, at = now()) {
   const out = { ...next };
   LISTS.filter((k) => next[k] && next[k] !== prev?.[k]).forEach((k) => {
@@ -41,5 +41,5 @@ export const mergeData = (base, extra) => {
     meals: merge(base.meals, extra.meals, "id"), workouts: merge(base.workouts, extra.workouts, "id"),
     measures: capMeasures(merge(base.measures, extra.measures, "id"), now()),
     symptoms: capSymptoms(merge(base.symptoms, extra.symptoms, "id"), now()),
-    products: merge(base.products, extra.products, "id") };
+    products: merge(base.products, extra.products, "id"), sensitivities: merge(base.sensitivities, extra.sensitivities, "id") };
 };

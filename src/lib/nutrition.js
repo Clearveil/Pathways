@@ -65,7 +65,7 @@ export const cleanMatches = (list) => (Array.isArray(list) ? list : [])
 
 // A label's rows as printed; see supplements.js.
 const cleanContents = (list) => (Array.isArray(list) ? list : []).filter((r) => r && text(r.name, 160))
-  .map((r) => ({ name: text(r.name, 160), amount: amount(r.amount, 1e9), unit: text(r.unit, 30), in: text(r.in, 160) })).slice(0, 150);
+  .map((r) => ({ name: text(r.name, 160), amount: amount(r.amount, 1e9), unit: text(r.unit, 30), in: text(r.in, 160), ...(r.form !== undefined && { form: text(r.form, 200) }) })).slice(0, 150);
 
 // Tidies saved or imported products. The database refuses anything invalid,
 // and one bad row would hold up every other save.

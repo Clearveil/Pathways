@@ -2,8 +2,10 @@
 // it a dose is, and what that adds up to on a day. Pure functions only.
 //
 // A supplement product (products.kind "supplement") keeps its label as printed:
-//   contents  [{ name, amount, unit, in }]   per serving; amount null = the
-//             label doesn't say; `in` = part of the row with that name
+//   contents  [{ name, amount, unit, in, form }]   per serving; amount null = the
+//             label doesn't say; `in` = part of the row with that name;
+//             `form` = the exact form, "Methylcobalamin" (missing on labels
+//             saved before it was kept, "" when none is given)
 // An Index supplement keeps every match it has had, oldest first:
 //   matches   [{ productId, servings, of, unit, from }]
 //             "`of` `unit` is `servings` servings", from that day on. `of` is

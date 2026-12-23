@@ -87,6 +87,12 @@ const TABLES = {
     toRow: (p) => ({ id: p.id, name: p.name, brand: nul(p.brand), codes: p.codes || [], serving: nul(p.serving), serving_grams: p.servingGrams ?? null, per: p.per, nutrients: p.nutrients || {}, ingredients: nul(p.ingredients), allergens: p.allergens || [], source: nul(p.source), source_link: nul(p.sourceLink), kind: p.kind === "supplement" ? "supplement" : "food", contents: p.contents || [], archived_at: p.archivedAt || null, created_at: stamp(p.createdAt), updated_at: stamp(p.updatedAt) }),
     fromRow: (r) => ({ id: r.id, name: r.name, brand: str(r.brand), codes: r.codes || [], serving: str(r.serving), servingGrams: r.serving_grams == null ? null : Number(r.serving_grams), per: r.per, nutrients: r.nutrients || {}, ingredients: str(r.ingredients), allergens: r.allergens || [], source: str(r.source), sourceLink: str(r.source_link), kind: r.kind || "food", contents: r.contents || [], archivedAt: r.archived_at || "", createdAt: stamp(r.created_at), updatedAt: stamp(r.updated_at) }),
   },
+  // What the person avoids, checked against anything scanned.
+  sensitivities: {
+    table: "sensitivities", order: "created_at",
+    toRow: (s) => ({ id: s.id, name: s.name, archived_at: s.archivedAt || null, created_at: stamp(s.createdAt), updated_at: stamp(s.updatedAt) }),
+    fromRow: (r) => ({ id: r.id, name: r.name, archivedAt: r.archived_at || "", createdAt: stamp(r.created_at), updatedAt: stamp(r.updated_at) }),
+  },
 };
 
 // A stable fingerprint of a row, so "did this change?" is a string compare.

@@ -174,7 +174,7 @@ export default function Day({ data, save, recordDoseChange, date, setDate, foodM
     closeFinder();
   };
   const closeFinder = () => { setFinding(""); cancelDrink(); };
-  const logText = (name) => { finding === "drink" ? putDrink({ name }) : putExtra({ items: name, meal: "meal" }); closeFinder(); };
+  const logText = (name, more = "") => { finding === "drink" ? putDrink({ name, size: more }) : putExtra({ items: name, meal: more || "meal" }); closeFinder(); };
   // An Index food matched to its product brings a serving's nutrition along.
   const asServing = (x) => { const p = detailed && productById(data, x.productId); return p ? { productId: p.id, ...portionOfProduct(p, { servings: 1 }) } : {}; };
   const indexFoods = data.foods.filter((x) => !x.archivedAt && (x.kind || "food") === "food");
@@ -432,7 +432,7 @@ export default function Day({ data, save, recordDoseChange, date, setDate, foodM
   return (
     <>
       {tracking && <Measures data={data} save={save} onClose={() => setTracking(false)} />}
-      {finding && <FoodFinder data={data} kind={finding} start={finding === "drink" ? "scan" : "home"} showCalories={showCalories} onLog={logProduct} onLogText={logText} onClose={() => setFinding("")} />}
+      {finding && <FoodFinder data={data} kind={finding} names={finding === "drink" ? indexDrinks : indexFoods} showCalories={showCalories} onLog={logProduct} onLogText={logText} onClose={() => setFinding("")} />}
       <div className="ht-nav">
         <button onClick={() => setDate(addDays(date, -1))}>‹</button>
         <button onClick={() => setDate(addDays(date, 1))}>›</button>
@@ -515,7 +515,7 @@ export default function Day({ data, save, recordDoseChange, date, setDate, foodM
             <div className="card-head">
               <h3>Drinks</h3>
               {!addingDrink && <Repeat items={drinkRepeat} />}
-              <button className="btn ghost sm" onClick={() => addingDrink ? cancelDrink() : setAddingDrink(true)}>{addingDrink ? "Cancel" : "+ Add"}</button>
+              <button className="btn ghost sm" onClick={() => addingDrink ? cancelDrink() : detailed ? setFinding("drink") : setAddingDrink(true)}>{addingDrink ? "Cancel" : "+ Add"}</button>
             </div>
             {(f.drinks || []).length > 0 && <ul className="list" style={{ marginTop: 8 }}>
               {f.drinks.map((x) => <li key={x.id} className={editingDrink === x.id ? "editing" : ""}>
@@ -530,7 +530,6 @@ export default function Day({ data, save, recordDoseChange, date, setDate, foodM
               </li>)}
             </ul>}
             {addingDrink && <div className="inline-add">
-              {detailed && !editingDrink && <button type="button" className="btn ghost sm inline-scan" onClick={() => setFinding("drink")}>Scan a barcode</button>}
               <div className="ht-row">
                 <div className="ht-field" style={{ flex: 2 }}>Drink<input list="pw-drinks" value={newDrink.name} onChange={(e) => onDrinkName(e.target.value)} placeholder="Water, coffee, kombucha" autoFocus onKeyDown={(e) => e.key === "Enter" && submitDrink()} /></div>
                 <datalist id="pw-drinks">{indexDrinks.map((x) => <option key={x.id} value={x.name} />)}</datalist>

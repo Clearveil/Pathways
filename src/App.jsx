@@ -238,7 +238,7 @@ function HealthTracker({ session, onDeleted }) {
       if (!LOCAL_ONLY) unsynced.setData(me, null);
       setStorageOk(true); setMsg("Saved"); setTimeout(() => setMsg(""), 1200);
       if (!LOCAL_ONLY) offline.write(me, { data: next, syncedAt: new Date().toISOString() });
-      if (next.interventions !== prev.interventions || next.foods !== prev.foods || next.measures !== prev.measures || next.symptoms !== prev.symptoms || next.entries.length < prev.entries.length) {
+      if (next.interventions !== prev.interventions || next.foods !== prev.foods || next.measures !== prev.measures || next.symptoms !== prev.symptoms || next.sensitivities !== prev.sensitivities || next.entries.length < prev.entries.length) {
         store.loadChanges().then((changes) => setData((d) => ({ ...d, changes }))).catch(() => {});
       }
     } catch (e) {

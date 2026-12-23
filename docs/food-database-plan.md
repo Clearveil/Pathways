@@ -105,6 +105,18 @@ Name search: Open Food Facts only looks for words in the product's name, so
 "larabar carrot cake" used to find nothing. `searchFoods` now matches each
 word against the brand too, then falls back to the closest matches.
 
+## Food sensitivities (built Dec 23 2026)
+
+- Index section, Detailed only. Matching rules and other names are in
+  `src/lib/sensitivities.js`; the warning is `SensitivityCheck`.
+- Checks the ingredient list, allergen tags, supplement contents and their
+  exact forms (`products.contents[].form`: Vitamin B12 as Methylcobalamin),
+  and NIH allergy statements. "May contain" is a separate, softer warning.
+- Open Food Facts search results leave out allergens, so the full record is
+  read once one is picked. Products saved with less than their full label
+  are read again from the Index; amounts never change.
+- Typed-in simple entries aren't checked: there's no label.
+
 ## Scanning beyond the Food card (built Dec 23 2026)
 
 - **Scan everywhere:** when adding supplements, foods and drinks in the

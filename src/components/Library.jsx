@@ -3,6 +3,7 @@ import { now } from "../lib/utils.js";
 import { today, addDays, uid, FOOD_STATUS, CONFIDENCE, INT_TYPE, INT_STATUS, KIND_LABEL, DAY_SHORT, isOn, isActivity, scheduleLabel } from "../lib/utils.js";
 import { useNarrow } from "../lib/useNarrow.js";
 import { SymptomIndex } from "./Symptoms.jsx";
+import { SensitivityIndex } from "./Sensitivities.jsx";
 import { doseHistory, doseStepText } from "../lib/utils.js";
 import FoodFinder, { DoseServings } from "./FoodFinder.jsx";
 import { fullName, productById, withProduct } from "../lib/nutrition.js";
@@ -28,6 +29,7 @@ export default function Library({ data, save, recordDoseChange, openWindow, deta
       {INT_TYPE.map((kind) => <Interventions key={kind} kind={kind} data={data} save={save} recordDoseChange={recordDoseChange} openWindow={openWindow} scan={kind === "supplement" ? scan : null} />)}
       <Foods kind="food" data={data} save={save} openWindow={openWindow} scan={scan} />
       <Foods kind="drink" data={data} save={save} openWindow={openWindow} scan={scan} />
+      {detailed && <SensitivityIndex data={data} save={save} />}
       <SymptomIndex data={data} save={save} />
     </div>
   );

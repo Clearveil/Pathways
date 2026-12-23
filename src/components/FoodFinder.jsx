@@ -1,10 +1,12 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import Modal from "./Modal.jsx";
 import { uid, now } from "../lib/utils.js";
-import { lookup, searchFoods, searchSupplements, nihLabel, identify, foodName } from "../lib/products.js";
+import { fromOpenFoodFacts, lookup, searchFoods, searchSupplements, nihLabel, identify, foodName } from "../lib/products.js";
 import { asSupplement, guessServings, labelRows, rowAmount } from "../lib/supplements.js";
 import { doseLabel } from "../lib/dose.js";
 import { store } from "../lib/store.js";
+import { checkProduct, needsReading, readAgain } from "../lib/sensitivities.js";
+import { SensitivityCheck } from "./Sensitivities.jsx";
 import { NUTRIENTS, activeProducts, productByCode, fullName, gramsIn, looksOff, perServing, portionOfProduct, showAmount } from "../lib/nutrition.js";
 
 const Scanner = lazy(() => import("./Scanner.jsx"));   // only loaded when someone scans
@@ -21,15 +23,16 @@ const fromFound = (p, codes) => ({ ...blank([...new Set([p.barcode, ...codes].fi
 // quietly, so turning them on later has something to show.
 //
 // It does three jobs:
-//   the Day view     log a food or drink            onLog, onLogText
+//   the Day view     log a food or drink            onLog, onLogText, names
+//                    (or just type it: name and when, or name and size)
 //   the Index        pick what to add               index, onPick, onLogText
 //   "Scan to match"  link an Index item to its      index, item, onPick, onUnmatch
 //                    exact product
 // `kind` is food, drink or supplement. Supplements come from label databases
 // and keep their label; they never mix with foods.
-export default function FoodFinder({ data, showCalories, kind = "food", index, item, start = "home", onLog, onLogText, onPick, onUnmatch, onClose }) {
+export default function FoodFinder({ data, showCalories, kind = "food", index, item, start = "home", names, onLog, onLogText, onPick, onUnmatch, onClose }) {
   const supp = kind === "supplement", thing = supp ? "supplement" : kind;
-  const [step, setStep] = useState(start);       // home | scan | wait | pick | missing | results | form
+  const [step, setStep] = useState(start);       // home | quick | scan | wait | pick | missing | results | form
   const [q, setQ] = useState(item?.name || "");
   const [p, setP] = useState(null);               // the product being logged (id "" until saved)
   const [missing, setMissing] = useState(null);   // { code, checked, supplement }
@@ -53,9 +56,12 @@ export default function FoodFinder({ data, showCalories, kind = "food", index, i
 
   // A product, plus any codes that were scanned on the way to it, so the
   // same sticker or barcode goes straight there next time.
-  const choose = (x) => {
+  const choose = async (x) => {
     // Picked from the Index a second time: the one already saved, not a copy.
-    const had = index && !x.id && x.sourceLink ? activeProducts(data, supp ? "supplement" : "food").find((y) => y.sourceLink === x.sourceLink) : null, y = had || (supp ? asSupplement(x) : x);
+    const had = index && !x.id && x.sourceLink ? activeProducts(data, supp ? "supplement" : "food").find((y) => y.sourceLink === x.sourceLink) : null, found = had || (supp ? asSupplement(x) : x);
+    let y = found;
+    // Saved with less than its full label: read it again so it can be checked.
+    if (y.id && needsReading(y)) { go("wait"); const t = turn.current; y = await readAgain(y).catch(() => y); if (t !== turn.current) return; }
     setP({ ...y, codes: [...new Set([...y.codes, ...x.codes, ...pending.current])].slice(0, 20) }); go("pick");
   };
   const find = supp ? searchSupplements : searchFoods;
@@ -103,8 +109,9 @@ export default function FoodFinder({ data, showCalories, kind = "food", index, i
   };
   // A supplement search gives names. The label is read once one is picked.
   const pickFound = async (x) => {
-    if (!x.nihId) return choose(fromFound(x, []));
     go("wait"); const t = turn.current;
+    // A search leaves allergens out. The full record has them.
+    if (!x.nihId) { const full = x.barcode ? await fromOpenFoodFacts(x.barcode).catch(() => null) : null; if (t !== turn.current) return; return choose(fromFound({ ...x, ...(full && { ingredients: full.ingredients || x.ingredients, allergens: full.allergens }) }, [])); }
     try { const l = await nihLabel(x.nihId); if (t !== turn.current) return; if (!l) throw new Error("that label isn't there anymore"); choose(fromFound(l, [])); }
     catch (e) { if (t !== turn.current) return; go("results"); setErr(`Couldn't open that label: ${e.message}.`); }
   };
@@ -118,20 +125,23 @@ export default function FoodFinder({ data, showCalories, kind = "food", index, i
     </form>
   );
   const asTyped = onLogText && term && <button type="button" className="ff-row" onClick={() => onLogText(q.trim())}><span>Just {index ? "add" : "log"} “{q.trim()}”<small>{supp ? "Without its label" : index ? "Without its nutrition" : "No details, like Simple mode"}</small></span></button>;
-  const TITLE = { home: item ? `Match ${item.name}` : `Add ${kind === "food" ? "food" : `a ${thing}`}`, scan: item ? `Match ${item.name}` : "Scan a barcode", wait: "Looking it up", pick: item ? "Is this it?" : index ? "Add this one?" : "How much?", missing: missing?.supplement ? "That's a supplement" : guess ? (guess.unsure ? "Couldn't check" : supp ? "No label found" : "No nutrition found") : missing?.checked ? "Not found" : "Couldn't check", results: guess ? "Is it one of these?" : "Pick the closest", form: p?.id || p?.source ? "Fix the details" : "Type it in" };
+  const TITLE = { home: item ? `Match ${item.name}` : `Add ${kind === "food" ? "food" : `a ${thing}`}`, quick: `Add ${kind === "food" ? "food" : `a ${thing}`}`, scan: item ? `Match ${item.name}` : "Scan a barcode", wait: "Looking it up", pick: item ? "Is this it?" : index ? "Add this one?" : "How much?", missing: missing?.supplement ? "That's a supplement" : guess ? (guess.unsure ? "Couldn't check" : supp ? "No label found" : "No nutrition found") : missing?.checked ? "Not found" : "Couldn't check", results: guess ? "Is it one of these?" : "Pick the closest", form: p?.id || p?.source ? "Fix the details" : "Type in its nutrition" };
 
   return (
     <Modal title={TITLE[step]} onClose={onClose}>
       {err && <p className="warn">{err}</p>}
 
       {step === "home" && <div className="ff">
-        <button type="button" className="btn ff-main" onClick={scan}>Scan a barcode</button>
+        {names ? <div className="ff-ways"><button type="button" className="btn ff-main" onClick={scan}>Scan a barcode</button><button type="button" className="btn ghost ff-main" onClick={() => go("quick")}>Type it in</button></div>
+          : <button type="button" className="btn ff-main" onClick={scan}>Scan a barcode</button>}
         {searchBox(false)}
         {asTyped}
         {saved.length > 0 && <><span className="ff-label">{term ? "Yours" : "Recent"}</span>{saved.map((x) => <Row key={x.id} x={x} cals={showCalories} onClick={() => choose(x)} />)}</>}
         {!supp && <button type="button" className="ht-link ff-type" onClick={typeIn}>Type in a {thing} with its nutrition</button>}
         {onUnmatch && <button type="button" className="ht-link ff-type" onClick={onUnmatch}>Stop matching it to a product</button>}
       </div>}
+
+      {step === "quick" && <Quick drink={kind === "drink"} names={names} start={q.trim()} onLog={onLogText} onBack={() => go("home")} />}
 
       {step === "scan" && <div className="ff">
         <Suspense fallback={<p className="hint">Starting…</p>}><Scanner onCode={onCode} onSticker={onSticker} /></Suspense>
@@ -149,7 +159,7 @@ export default function FoodFinder({ data, showCalories, kind = "food", index, i
         {!missing.supplement && searchBox(true)}
         {!missing.supplement && asTyped}
         <div className="day-actions">
-          {!missing.supplement && !supp && <button type="button" className="btn sm" onClick={typeIn}>Type it in</button>}
+          {!missing.supplement && !supp && <button type="button" className="btn sm" onClick={typeIn}>Type in its nutrition</button>}
           <button type="button" className="btn ghost sm" onClick={scan}>Scan again</button>
         </div>
       </div>}
@@ -159,12 +169,12 @@ export default function FoodFinder({ data, showCalories, kind = "food", index, i
         {searchBox(false)}
         {!results.length && <p className="hint" style={{ margin: 0 }}>Nothing found. Fewer words sometimes helps.</p>}
         {results.map((x, k) => <Row key={k} x={x} cals={showCalories} onClick={() => pickFound(x)} />)}
-        {supp ? asTyped : <button type="button" className="ht-link ff-type" onClick={typeIn}>None of these: type it in</button>}
+        {supp ? asTyped : <button type="button" className="ht-link ff-type" onClick={typeIn}>None of these: type in its nutrition</button>}
         {results.length > 0 && <p className="hint ff-credit">{supp ? "NIH supplement labels" : "© Open Food Facts contributors"}</p>}
       </div>}
 
-      {step === "pick" && index && <Choose key={p.id || p.sourceLink || p.name} p={p} item={item} cals={showCalories} onEdit={supp ? null : () => go("form")} onPick={(match) => onPick({ ...p, id: p.id || uid(), createdAt: p.createdAt || now(), updatedAt: now() }, match)} />}
-      {step === "pick" && !index && <Pick p={p} drink={kind === "drink"} cals={showCalories} onEdit={() => go("form")} onLog={onLog} />}
+      {step === "pick" && index && <Choose key={p.id || p.sourceLink || p.name} data={data} p={p} item={item} cals={showCalories} onEdit={supp ? null : () => go("form")} onPick={(match) => onPick({ ...p, id: p.id || uid(), createdAt: p.createdAt || now(), updatedAt: now() }, match)} />}
+      {step === "pick" && !index && <Pick data={data} p={p} drink={kind === "drink"} cals={showCalories} onEdit={() => go("form")} onLog={onLog} />}
       {step === "form" && <ProductForm start={p} cals={showCalories} onCancel={() => (p.name && (p.id || p.source) ? go("pick") : go("home"))} onDone={(x) => { setP(x); go("pick"); }} />}
     </Modal>
   );
@@ -195,7 +205,7 @@ export function DoseServings({ product, dose, servings, onChange }) {
 }
 
 // For the Index: check it's the right one. No amounts to log here.
-function Choose({ p, item, cals, onEdit, onPick }) {
+function Choose({ data, p, item, cals, onEdit, onPick }) {
   const supp = p.kind === "supplement", rows = supp ? labelRows(p, cals) : [];
   const guess = supp && item ? guessServings(p, item.name, item.doseAmount, item.doseUnit) : null;
   const [n, setN] = useState(guess ?? 1);
@@ -203,9 +213,11 @@ function Choose({ p, item, cals, onEdit, onPick }) {
   return (
     <div className="ff">
       <div><b className="ff-name">{p.name}</b>{p.brand && <span className="hint"> · {p.brand}</span>}</div>
+      <SensitivityCheck data={data} product={p} />
       {supp ? <>
         <span className="ff-label">In {p.serving || "one serving"}</span>
-        {rows.length ? <ul className="ff-rows">{rows.map((r, k) => <li key={k} className={r.in ? "in" : ""}><span>{r.name}</span><span>{rowAmount(r)}</span></li>)}</ul> : <p className="hint ff-tight">No amounts are listed for this one, so it can't be counted.</p>}
+        {rows.length ? <ul className="ff-rows">{rows.map((r, k) => <li key={k} className={r.in ? "in" : ""}><span>{r.name}{r.form && <small> as {r.form}</small>}</span><span>{rowAmount(r)}</span></li>)}</ul> : <p className="hint ff-tight">No amounts are listed for this one, so it can't be counted.</p>}
+        {p.ingredients && <details className="ff-more"><summary>Other ingredients</summary><p className="hint">{p.ingredients}</p></details>}
         {p.offMarket && <p className="hint ff-tight">This label is marked as no longer sold. Check it against your bottle.</p>}
         {item && rows.length > 0 && <>
           <DoseServings product={p} dose={doseLabel({ ...item, doseNote: "" })} servings={n} onChange={setN} />
@@ -223,8 +235,23 @@ function Choose({ p, item, cals, onEdit, onPick }) {
   );
 }
 
+// Just the name, the way Simple mode does it. No nutrition, no lookup.
+function Quick({ drink, names, start, onLog, onBack }) {
+  const [name, setName] = useState(start), [more, setMore] = useState("");
+  const pickName = (v) => { setName(v); const hit = names.find((x) => x.name.toLowerCase() === v.trim().toLowerCase()); if (drink && !more && hit?.size) setMore(hit.size); };
+  return (
+    <form className="ff" onSubmit={(e) => { e.preventDefault(); if (name.trim()) onLog(name.trim(), more.trim()); }}>
+      <label className="ht-field">{drink ? "What you drank" : "What you ate"}<input list="ff-names" value={name} onChange={(e) => pickName(e.target.value)} placeholder={drink ? "Water, coffee, kombucha" : "Eggs, white rice"} autoFocus /></label>
+      <datalist id="ff-names">{names.map((x) => <option key={x.id} value={x.name} />)}</datalist>
+      <label className="ht-field">{drink ? "Size (optional)" : "When (optional)"}<input value={more} onChange={(e) => setMore(e.target.value)} placeholder={drink ? "16 oz" : "Lunch"} maxLength={40} /></label>
+      <button type="submit" className="btn ff-main" disabled={!name.trim()}>Log it</button>
+      <button type="button" className="ht-link ff-type" onClick={onBack}>Back</button>
+    </form>
+  );
+}
+
 // What it is, how much of it, and which list it goes on.
-function Pick({ p, drink, cals, onEdit, onLog }) {
+function Pick({ data, p, drink, cals, onEdit, onLog }) {
   const [unit, setUnit] = useState("servings"), [n, setN] = useState(1), [grams, setGrams] = useState(p.servingGrams ? String(p.servingGrams) : "100");
   const [as, setAs] = useState(drink || drinkSized(p.serving) ? "drink" : "food"), [meal, setMeal] = useState("");
   const g = Number(grams), okAmount = unit === "servings" || (g > 0 && g <= 10000);
@@ -238,6 +265,7 @@ function Pick({ p, drink, cals, onEdit, onLog }) {
   return (
     <div className="ff">
       <div><b className="ff-name">{p.name}</b>{p.brand && <span className="hint"> · {p.brand}</span>}</div>
+      <SensitivityCheck data={data} product={p} />
       <div className="ff-amount">
         <div className="seg" role="group" aria-label="Measure in"><button type="button" className={unit === "servings" ? "on" : ""} aria-pressed={unit === "servings"} onClick={() => setUnit("servings")}>Servings</button><button type="button" className={unit === "grams" ? "on" : ""} aria-pressed={unit === "grams"} onClick={() => setUnit("grams")}>Grams</button></div>
         {unit === "servings" ? <span className="dose-ctl"><button type="button" onClick={() => setN((x) => Math.max(0.5, x - 0.5))} disabled={n <= 0.5} aria-label="Less">−</button><span className="amt" style={{ minWidth: 34 }}>{n}</span><button type="button" onClick={() => setN((x) => Math.min(50, x + 0.5))} aria-label="More">+</button></span>
@@ -256,7 +284,7 @@ function Pick({ p, drink, cals, onEdit, onLog }) {
         <div className="seg" role="group" aria-label="Log it as"><button type="button" className={as === "food" ? "on" : ""} aria-pressed={as === "food"} onClick={() => setAs("food")}>Food</button><button type="button" className={as === "drink" ? "on" : ""} aria-pressed={as === "drink"} onClick={() => setAs("drink")}>Drink</button></div>
         {as === "food" && <input value={meal} onChange={(e) => setMeal(e.target.value)} placeholder="When? (optional)" aria-label="When" maxLength={40} />}
       </div>
-      <button type="button" className="btn ff-main" onClick={log} disabled={!okAmount}>Log it</button>
+      <button type="button" className="btn ff-main" onClick={log} disabled={!okAmount}>{checkProduct(data, p).hits.length ? "Log it anyway" : "Log it"}</button>
       <div className="ff-foot"><button type="button" className="ht-link" onClick={onEdit}>Something wrong? Fix it</button>
         {p.source && <span className="hint">{p.sourceLink ? <a href={p.sourceLink} target="_blank" rel="noreferrer">{p.source === "Open Food Facts" ? "© Open Food Facts contributors" : p.source}</a> : p.source}</span>}</div>
     </div>
