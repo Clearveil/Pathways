@@ -3,7 +3,8 @@
 //
 // data.products  [{ id, name, brand, codes, serving, servingGrams, per,
 //                   nutrients, ingredients, allergens, source, sourceLink,
-//                   archivedAt, createdAt, updatedAt }]
+//                   kind, contents, archivedAt, createdAt, updatedAt }]
+//   kind "supplement" keeps its label in `contents` instead (supplements.js)
 // A logged food in entry.extras (or entry.drinks) made from one also carries:
 //   productId   which product
 //   portion     { grams, servings, label }   for one of `qty`
@@ -53,6 +54,19 @@ export function gramsIn(serving) {
   return g > 0 && g <= 10000 ? round(g) : null;
 }
 
+// Which product an Index supplement was, from which day; see supplements.js.
+const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || "");
+export const positive = (v, max) => { const x = Number(v); return v != null && v !== "" && Number.isFinite(x) && x > 0 && x <= max ? x : null; };
+
+export const cleanMatches = (list) => (Array.isArray(list) ? list : [])
+  .filter((m) => m && isDate(m.from))
+  .map((m) => ({ productId: text(m.productId, 64), servings: positive(m.servings, 1000) ?? 1, of: positive(m.of, 1e6), unit: text(m.unit, 20), from: m.from }))
+  .slice(-100);
+
+// A label's rows as printed; see supplements.js.
+const cleanContents = (list) => (Array.isArray(list) ? list : []).filter((r) => r && text(r.name, 160))
+  .map((r) => ({ name: text(r.name, 160), amount: amount(r.amount, 1e9), unit: text(r.unit, 30), in: text(r.in, 160) })).slice(0, 150);
+
 // Tidies saved or imported products. The database refuses anything invalid,
 // and one bad row would hold up every other save.
 export const cleanProducts = (list, now) => (Array.isArray(list) ? list : [])
@@ -66,12 +80,17 @@ export const cleanProducts = (list, now) => (Array.isArray(list) ? list : [])
       nutrients: cleanNutrients(p.nutrients), ingredients: text(p.ingredients, 6000),
       allergens: (Array.isArray(p.allergens) ? p.allergens : []).map((a) => text(a, 60)).filter(Boolean).slice(0, 60),
       source: text(p.source, 60), sourceLink: /^https:\/\//.test(p.sourceLink || "") ? text(p.sourceLink, 300) : "",
+      kind: p.kind === "supplement" ? "supplement" : "food", contents: p.kind === "supplement" ? cleanContents(p.contents) : [],
       archivedAt: p.archivedAt || "", createdAt: p.createdAt || now, updatedAt: p.updatedAt || now,
     };
   });
 
-export const activeProducts = (data) => (data.products || []).filter((p) => !p.archivedAt);
-export const productByCode = (data, code) => activeProducts(data).find((p) => p.codes.includes(code)) || null;
+const kindOf = (p) => (p.kind === "supplement" ? "supplement" : "food");
+export const activeProducts = (data, kind = "food") => (data.products || []).filter((p) => !p.archivedAt && kindOf(p) === kind);
+export const productByCode = (data, code, kind) => activeProducts(data, kind).find((p) => p.codes.includes(code)) || null;
+export const productById = (data, id) => (id && (data.products || []).find((p) => p.id === id)) || null;
+// The list with this product in it, new or changed.
+export const withProduct = (list, p) => ((list || []).some((x) => x.id === p.id) ? list.map((x) => (x.id === p.id ? p : x)) : [...(list || []), p]);
 
 // What to call it on the day: the brand in front, unless it's already there.
 export const fullName = (p) => {

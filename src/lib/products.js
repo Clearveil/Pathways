@@ -49,6 +49,13 @@ const num = (v) => (v === "" || v == null || !Number.isFinite(Number(v)) ? null 
 const only = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v != null));
 const tidy = (s) => String(s || "").replace(/\s+/g, " ").trim();
 
+// NIH writes "2 Capsule(s)", "{Capsule(s)}", "1 Gummy(ies)".
+export function servingText(qty, unit) {
+  const one = !(Number(qty) > 1);
+  const u = tidy(unit).replace(/[{}]/g, "").replace(/y\(ies\)/gi, one ? "y" : "ies").replace(/\((e?s)\)/gi, (_, s) => (one ? "" : s)).trim();
+  return tidy(`${qty ?? ""} ${/^m[lg]$/i.test(u) ? u : u.toLowerCase()}`).slice(0, 80);
+}
+
 // ---- each source, turned into the same shape -----------------------------------
 // { source, link, barcode, kind, name, brand, serving, per, nutrients, contents, ingredients, allergens }
 const OFF_FIELDS = "code,product_name,product_name_en,brands,serving_size,ingredients_text,ingredients_text_en,allergens_tags,nutriments";
@@ -141,21 +148,37 @@ export async function fromUsda(code, key) {
   };
 }
 
-export async function fromNih(code) {
-  const base = "https://api.ods.od.nih.gov/dsld/v9/";
-  const r = await ask(`${base}search-filter?q=${code.length === 13 && code[0] === "0" ? code.slice(1) : code}&size=5`);
-  const labels = (await Promise.all((r?.hits || []).map((h) => ask(`${base}label/${h._id}`)))).filter((l) => l && same(l.upcSku, code));
-  if (!labels.length) return null;
-  // The same barcode can have several labels over the years: newest still sold first.
-  const l = labels.sort((a, b) => (a.offMarket ? 1 : 0) - (b.offMarket ? 1 : 0) || String(b.entryDate).localeCompare(String(a.entryDate)))[0];
+const NIH = "https://api.ods.od.nih.gov/dsld/v9/";
+const nihRow = (i, parent) => { const q = i.quantity?.[0]; return { name: tidy(i.name), amount: num(q?.quantity), unit: /^np$/i.test(q?.unit || "") ? "" : tidy(q?.unit), in: parent }; };
+function nihShape(l, code) {
   const s = l.servingSizes?.[0];
   return {
     source: "NIH supplement labels", link: `https://dsld.od.nih.gov/label/${l.id}`, barcode: code, kind: "supplement",
-    name: tidy(l.fullName), brand: tidy(l.brandName), serving: s ? tidy(`${s.minQuantity ?? ""} ${s.unit || ""}`) : "", per: "serving",
+    name: tidy(l.fullName), brand: tidy(l.brandName), serving: s ? servingText(s.minQuantity, s.unit) : "", per: "serving",
     nutrients: {},
-    contents: (l.ingredientRows || []).map((i) => { const q = i.quantity?.[0]; return { name: tidy(i.name), amount: num(q?.quantity), unit: /^np$/i.test(q?.unit || "") ? "" : tidy(q?.unit) }; }).filter((i) => i.name),
+    contents: (l.ingredientRows || []).flatMap((i) => [nihRow(i, ""), ...(i.nestedRows || []).map((n) => nihRow(n, tidy(i.name)))]).filter((i) => i.name),
     ingredients: (l.otheringredients?.ingredients || []).map((i) => tidy(i.name)).filter(Boolean).join(", "), allergens: [], offMarket: !!l.offMarket,
   };
+}
+// Search supplement labels by name. Gives names only; nihLabel reads one.
+export async function searchSupplements(q) {
+  const words = searchWords(q);
+  if (!words.length) return [];
+  const r = await ask(`${NIH}search-filter?q=${encodeURIComponent(words.join(" "))}&size=25`), seen = new Set();
+  return (r?.hits || []).map((h) => ({ nihId: h._id, name: tidy(h._source?.fullName), brand: tidy(h._source?.brandName), serving: (h._source?.netContents || []).slice(0, 1).map((n) => servingText(n.quantity, n.unit)).join(""), offMarket: !!h._source?.offMarket, contents: [], nutrients: {} }))
+    .filter((x) => { const k = `${x.brand}|${x.name}|${x.serving}`.toLowerCase(); return x.name && !seen.has(k) && seen.add(k); })
+    // Their order counts the small print too. What's in the name or brand first.
+    .map((x) => { const t = plain(`${x.brand} ${x.name}`); return [words.filter((w) => t.includes(plain(w))).length, x]; })
+    .sort(([a, x], [b, y]) => b - a || x.offMarket - y.offMarket).map(([, x]) => x).slice(0, 12);
+}
+export async function nihLabel(id) { const l = await ask(`${NIH}label/${encodeURIComponent(id)}`); return l ? nihShape(l, cleanCode(l.upcSku)) : null; }
+
+export async function fromNih(code) {
+  const r = await ask(`${NIH}search-filter?q=${code.length === 13 && code[0] === "0" ? code.slice(1) : code}&size=5`);
+  const labels = (await Promise.all((r?.hits || []).map((h) => ask(`${NIH}label/${h._id}`)))).filter((l) => l && same(l.upcSku, code));
+  if (!labels.length) return null;
+  // The same barcode can have several labels over the years: newest still sold first.
+  return nihShape(labels.sort((a, b) => (a.offMarket ? 1 : 0) - (b.offMarket ? 1 : 0) || String(b.entryDate).localeCompare(String(a.entryDate)))[0], code);
 }
 
 // Asks NIH and Open Food Facts together, then USDA if they came up short.

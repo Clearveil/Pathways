@@ -105,7 +105,7 @@ Name search: Open Food Facts only looks for words in the product's name, so
 "larabar carrot cake" used to find nothing. `searchFoods` now matches each
 word against the brand too, then falls back to the closest matches.
 
-## Scanning beyond the Food card (agreed Dec 23 2026, not built)
+## Scanning beyond the Food card (built Dec 23 2026)
 
 - **Scan everywhere:** when adding supplements, foods and drinks in the
   Index, and drinks on the Day view. Only with Detailed turned on; Simple
@@ -118,6 +118,17 @@ word against the brand too, then falls back to the closest matches.
 - Checked: NIH labels carry amounts per serving for vitamins and minerals, but
   in mixed units (mg, mcg, IU, mg DFE), so they need converting. Many list
   things that aren't nutrients (monolaurin), which are shown as they are.
+- **How it works** (`src/lib/supplements.js`): a supplement product keeps its
+  label rows in `products.contents`. An Index supplement keeps every match in
+  `interventions.matches` with the day it began, so matching never changes
+  earlier days. A day's supplement nutrients are worked out on screen from what
+  was checked off, not stored on the day.
+- A label row counts toward a vitamin or mineral only when it names the
+  nutrient itself. "Magnesium Glycinate 2,000 mg" is the whole compound, so it's
+  listed as printed instead.
+- Insights still use food and drinks only.
+- If a dose changes to a unit the match can't convert, it stops counting and
+  the Index says to match it again.
 
 ## Database changes (additive only)
 

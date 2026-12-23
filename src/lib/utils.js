@@ -3,7 +3,7 @@
 import { parseDose, normUnit, fmtAmt, partsOf } from "./dose.js";
 import { cleanMeasures, cleanRatings } from "./measures.js";
 import { cleanSymptomList, cleanHad, cleanBowel } from "./symptoms.js";
-import { cleanProducts } from "./nutrition.js";
+import { cleanMatches, cleanProducts } from "./nutrition.js";
 
 export const KEY = "health-tracker-v1";
 export const iso = (d) => { const x = new Date(d); return `${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,"0")}-${String(x.getDate()).padStart(2,"0")}`; };
@@ -26,6 +26,8 @@ export function migrate(raw) {
   // Old kinds map forward; every item gets a schedule (null days = every day).
   d.interventions = (d.interventions || []).map((i0) => {
     const i = (i0.doseAmount == null && !i0.doseNote && i0.dose) ? { ...stamp(i0), ...parseDose(i0.dose) } : stamp(i0);
+    // Left out, not empty, on items saved before matching existed (merge.js).
+    if (i.matches !== undefined) i.matches = cleanMatches(i.matches);
     return { ...i, doseUnit: normUnit(i.doseUnit), type: OLD_TYPE[i.type] || i.type, dosesPerDay: i.dosesPerDay || 1, days: i.days?.length ? i.days : null, times: i.times || [] };
   });
   d.meals = (d.meals || []).map((m) => ({ ...stamp(m), planKey: m.planKey || `${m.meal}|${m.items}` }));

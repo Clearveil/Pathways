@@ -4,7 +4,9 @@ import { Trash } from "./Icons.jsx";
 import Repeat from "./Repeat.jsx";
 import FoodFinder from "./FoodFinder.jsx";
 import DayNutrition from "./DayNutrition.jsx";
-import { again, carry, sameFood, withoutProduct } from "../lib/nutrition.js";
+import DaySupplements from "./DaySupplements.jsx";
+import { daySupplements } from "../lib/supplements.js";
+import { again, carry, portionOfProduct, productById, sameFood, withProduct, withoutProduct } from "../lib/nutrition.js";
 import { SymptomsCard } from "./Symptoms.jsx";
 import { BowelCard } from "./Bowel.jsx";
 import Measures from "./Measures.jsx";
@@ -81,7 +83,7 @@ function DoseWhy({ amt, usual, unit, note, onNote, onKeep, canKeep }) {
 
 export default function Day({ data, save, recordDoseChange, date, setDate, foodMode = "simple", showCalories = false, onCalories }) {
   const detailed = foodMode === "detailed";
-  const [finding, setFinding] = useState(false);     // "Add food" window (Detailed only)
+  const [finding, setFinding] = useState("");        // "Add food" window, for a "food" or "drink" (Detailed only)
   const existing = data.entries.find((e) => e.date === date);
   const [f, setF] = useState(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
@@ -101,7 +103,7 @@ export default function Day({ data, save, recordDoseChange, date, setDate, foodM
   const [addingRoutine, setAddingRoutine] = useState(false);
   const blankRoutine = { mode: "", pick: "", name: "", kind: "supplement", amount: "", unit: "mg" };
   const [newRoutine, setNewRoutine] = useState(blankRoutine);
-  useEffect(() => { setConfirmRemove(false); setAddingRoutine(false); setFinding(false); }, [date]);
+  useEffect(() => { setConfirmRemove(false); setAddingRoutine(false); setFinding(""); }, [date]);
   useEffect(() => { setF(existing || { date, energy: null, inflammation: null, clarity: null, stress: null, custom: {}, flare: false, severity: 3, activity: "", activityNote: "", notes: "", taken: [], doses: {}, meals: [], extras: [], drinks: [], activityStatus: {}, routineExtras: [] }); }, [date, existing]);
   // Saving as you go. Taps save at once; typed notes save 0.8s after you
   // stop, on leaving the field, and before the app is hidden, so switching
@@ -164,20 +166,22 @@ export default function Day({ data, save, recordDoseChange, date, setDate, foodM
   // From the "Add food" window: the product is saved with the day in one go,
   // so neither save can overwrite the other.
   const logProduct = ({ product, item, as }) => {
-    const known = (data.products || []).some((p) => p.id === product.id);
-    const products = known ? data.products.map((p) => p.id === product.id ? product : p) : [...(data.products || []), product];
+    const products = withProduct(data.products, product);
     const key = as === "drink" ? "drinks" : "extras", list = f[key] || [];
     const same = (y) => as === "drink" ? drinkKey(y) === drinkKey(item) && sameFood(y, item) : y.items === item.items && y.meal === item.meal && sameFood(y, item);
     const hit = list.find(same);
     saveEntryAnd({ ...f, date, [key]: hit ? list.map((y) => y === hit ? { ...y, qty: (y.qty || 1) + 1 } : y) : [...list, { id: uid(), qty: 1, ...item }] }, { products });
-    setFinding(false);
+    closeFinder();
   };
-  const logText = (items) => { putExtra({ items, meal: "meal" }); setFinding(false); };
+  const closeFinder = () => { setFinding(""); cancelDrink(); };
+  const logText = (name) => { finding === "drink" ? putDrink({ name }) : putExtra({ items: name, meal: "meal" }); closeFinder(); };
+  // An Index food matched to its product brings a serving's nutrition along.
+  const asServing = (x) => { const p = detailed && productById(data, x.productId); return p ? { productId: p.id, ...portionOfProduct(p, { servings: 1 }) } : {}; };
   const indexFoods = data.foods.filter((x) => !x.archivedAt && (x.kind || "food") === "food");
   const indexDrinks = data.foods.filter((x) => !x.archivedAt && x.kind === "drink");
   const foodRepeat = [
     ...recent(data.entries, date, (e) => e.extras, (x) => `${x.items.toLowerCase()}|${x.meal}`).map((x) => ({ key: "r" + x.items + x.meal, label: x.items, detail: x.meal !== "meal" ? x.meal : "recent", onPick: () => putExtra(again(x, data.products)) })),
-    ...indexFoods.filter((x) => x.status !== "not tolerated").map((x) => ({ key: "i" + x.id, label: x.name, detail: "from your Index", onPick: () => putExtra({ items: x.name, meal: "meal" }) })),
+    ...indexFoods.filter((x) => x.status !== "not tolerated").map((x) => ({ key: "i" + x.id, label: x.name, detail: "from your Index", onPick: () => putExtra({ items: x.name, meal: "meal", ...asServing(x) }) })),
   ].filter((it, k, a) => a.findIndex((b) => b.label.toLowerCase() === it.label.toLowerCase()) === k);
 
   // ---- Drinks ------------------------------------------------------------
@@ -202,7 +206,7 @@ export default function Day({ data, save, recordDoseChange, date, setDate, foodM
   // Repeat: recent drinks first, then drinks saved in the Index.
   const drinkRepeat = [
     ...recent(data.entries, date, (e) => e.drinks, drinkKey).map((d) => ({ key: "r" + drinkKey(d), label: d.name, detail: d.size || "recent", onPick: () => putDrink(again(d, data.products)) })),
-    ...indexDrinks.filter((x) => x.status !== "not tolerated").map((x) => ({ key: "i" + x.id, label: x.name, detail: x.size || "from your Index", onPick: () => putDrink({ name: x.name, size: x.size || "" }) })),
+    ...indexDrinks.filter((x) => x.status !== "not tolerated").map((x) => ({ key: "i" + x.id, label: x.name, detail: x.size || "from your Index", onPick: () => putDrink({ name: x.name, size: x.size || "", ...asServing(x) }) })),
   ].filter((it, k, a) => a.findIndex((b) => b.label.toLowerCase() === it.label.toLowerCase() && b.detail === it.detail) === k);
   // Typing a drink that's in the Index fills in its usual size.
   const onDrinkName = (name) => {
@@ -428,7 +432,7 @@ export default function Day({ data, save, recordDoseChange, date, setDate, foodM
   return (
     <>
       {tracking && <Measures data={data} save={save} onClose={() => setTracking(false)} />}
-      {finding && <FoodFinder data={data} showCalories={showCalories} onLog={logProduct} onLogText={logText} onClose={() => setFinding(false)} />}
+      {finding && <FoodFinder data={data} kind={finding} start={finding === "drink" ? "scan" : "home"} showCalories={showCalories} onLog={logProduct} onLogText={logText} onClose={() => setFinding("")} />}
       <div className="ht-nav">
         <button onClick={() => setDate(addDays(date, -1))}>‹</button>
         <button onClick={() => setDate(addDays(date, 1))}>›</button>
@@ -471,7 +475,7 @@ export default function Day({ data, save, recordDoseChange, date, setDate, foodM
               <h3>Food</h3>
               {meals.length > 0 && <span className="hint">{meals.filter((m) => f.meals?.includes(mealKey(m))).length} of {meals.length} planned</span>}
               {!addingMeal && <Repeat items={foodRepeat} />}
-              <button className="btn ghost sm" onClick={() => addingMeal ? cancelExtra() : detailed ? setFinding(true) : setAddingMeal(true)}>{addingMeal ? "Cancel" : "+ Add"}</button>
+              <button className="btn ghost sm" onClick={() => addingMeal ? cancelExtra() : detailed ? setFinding("food") : setAddingMeal(true)}>{addingMeal ? "Cancel" : "+ Add"}</button>
             </div>
             {meals.length > 0 && <ul className="check" style={{ marginTop: 8 }}>
               {meals.map((m, i) => { const k = mealKey(m); const on = f.meals?.includes(k); return (
@@ -504,7 +508,7 @@ export default function Day({ data, save, recordDoseChange, date, setDate, foodM
             </div>}
             {meals.length === 0 && !(f.extras || []).length && !addingMeal && <p className="empty" style={{ marginTop: 8 }}>Nothing logged. Add what you ate, or import a meal plan in Month view to get a checklist here.</p>}
             {meals.length > 0 && <p className="hint" style={{ marginTop: 8 }}>Check what you actually ate. Anything off-plan goes under + Add so the record matches what happened.</p>}
-            {detailed && <DayNutrition entry={f} showCalories={showCalories} onCalories={onCalories} />}
+            {detailed && <DayNutrition entry={f} extra={daySupplements(data, { ...f, date }).totals} showCalories={showCalories} onCalories={onCalories} />}
           </div>
 
           <div className="card">
@@ -526,6 +530,7 @@ export default function Day({ data, save, recordDoseChange, date, setDate, foodM
               </li>)}
             </ul>}
             {addingDrink && <div className="inline-add">
+              {detailed && !editingDrink && <button type="button" className="btn ghost sm inline-scan" onClick={() => setFinding("drink")}>Scan a barcode</button>}
               <div className="ht-row">
                 <div className="ht-field" style={{ flex: 2 }}>Drink<input list="pw-drinks" value={newDrink.name} onChange={(e) => onDrinkName(e.target.value)} placeholder="Water, coffee, kombucha" autoFocus onKeyDown={(e) => e.key === "Enter" && submitDrink()} /></div>
                 <datalist id="pw-drinks">{indexDrinks.map((x) => <option key={x.id} value={x.name} />)}</datalist>
@@ -655,6 +660,7 @@ export default function Day({ data, save, recordDoseChange, date, setDate, foodM
               {routine.some((i) => !usesState(i)) && "Tap as you take things. Split doses start at one portion — + adds the next. "}
               {routine.some(usesState) && "Treatments: tap once for done, twice for skipped."}
             </p>}
+            {detailed && <DaySupplements data={data} entry={{ ...f, date }} showCalories={showCalories} />}
           </div>
         </div>
       </div>

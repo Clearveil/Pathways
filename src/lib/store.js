@@ -50,13 +50,13 @@ const TABLES = {
   },
   foods: {
     table: "foods", order: "name",
-    toRow: (f) => ({ id: f.id, name: f.name, kind: f.kind === "drink" ? "drink" : "food", size: nul(f.size), archived_at: f.archivedAt || null, category: nul(f.category), status: f.status, confidence: f.confidence, last_tested: nul(f.lastTested), updated_at: stamp(f.updatedAt) }),
-    fromRow: (r) => ({ id: r.id, name: r.name, kind: r.kind || "food", size: str(r.size), archivedAt: r.archived_at || "", category: str(r.category), status: r.status, confidence: r.confidence, lastTested: str(r.last_tested), updatedAt: stamp(r.updated_at) }),
+    toRow: (f) => ({ id: f.id, name: f.name, kind: f.kind === "drink" ? "drink" : "food", size: nul(f.size), archived_at: f.archivedAt || null, category: nul(f.category), status: f.status, confidence: f.confidence, last_tested: nul(f.lastTested), product_id: nul(f.productId), updated_at: stamp(f.updatedAt) }),
+    fromRow: (r) => ({ id: r.id, name: r.name, kind: r.kind || "food", size: str(r.size), archivedAt: r.archived_at || "", category: str(r.category), status: r.status, confidence: r.confidence, lastTested: str(r.last_tested), productId: str(r.product_id), updatedAt: stamp(r.updated_at) }),
   },
   interventions: {
     table: "interventions", order: "start_date",
-    toRow: (i) => ({ id: i.id, name: i.name, type: i.type, dose: nul(doseLabel(i)), dose_amount: i.doseAmount ?? null, dose_unit: nul(i.doseUnit), dose_note: nul(i.doseNote), source: nul(i.source), start_date: nul(i.start), end_date: nul(i.end), status: i.status, outcome: nul(i.outcome), intensity: nul(i.intensity), archived_at: i.archivedAt || null, doses_per_day: i.dosesPerDay || 1, days: i.days?.length && i.days.length < 7 ? i.days : null, times: (i.times || []).filter(Boolean).length ? i.times.filter(Boolean) : null, updated_at: stamp(i.updatedAt) }),
-    fromRow: (r) => ({ id: r.id, name: r.name, type: r.type, dose: str(r.dose), doseAmount: r.dose_amount == null ? null : Number(r.dose_amount), doseUnit: str(r.dose_unit), doseNote: str(r.dose_note), source: str(r.source), start: str(r.start_date), end: str(r.end_date), status: r.status, outcome: str(r.outcome), intensity: str(r.intensity), archivedAt: r.archived_at || "", dosesPerDay: r.doses_per_day || 1, days: r.days?.length ? r.days : null, times: r.times || [], updatedAt: stamp(r.updated_at) }),
+    toRow: (i) => ({ id: i.id, name: i.name, type: i.type, dose: nul(doseLabel(i)), dose_amount: i.doseAmount ?? null, dose_unit: nul(i.doseUnit), dose_note: nul(i.doseNote), source: nul(i.source), start_date: nul(i.start), end_date: nul(i.end), status: i.status, outcome: nul(i.outcome), intensity: nul(i.intensity), archived_at: i.archivedAt || null, doses_per_day: i.dosesPerDay || 1, days: i.days?.length && i.days.length < 7 ? i.days : null, times: (i.times || []).filter(Boolean).length ? i.times.filter(Boolean) : null, matches: i.matches || [], updated_at: stamp(i.updatedAt) }),
+    fromRow: (r) => ({ id: r.id, name: r.name, type: r.type, dose: str(r.dose), doseAmount: r.dose_amount == null ? null : Number(r.dose_amount), doseUnit: str(r.dose_unit), doseNote: str(r.dose_note), source: str(r.source), start: str(r.start_date), end: str(r.end_date), status: r.status, outcome: str(r.outcome), intensity: str(r.intensity), archivedAt: r.archived_at || "", dosesPerDay: r.doses_per_day || 1, days: r.days?.length ? r.days : null, times: r.times || [], matches: r.matches || [], updatedAt: stamp(r.updated_at) }),
   },
   meals: {
     table: "meal_plan", order: "date",
@@ -84,8 +84,8 @@ const TABLES = {
   // Foods scanned, looked up or typed in (Detailed food tracking).
   products: {
     table: "products", order: "created_at",
-    toRow: (p) => ({ id: p.id, name: p.name, brand: nul(p.brand), codes: p.codes || [], serving: nul(p.serving), serving_grams: p.servingGrams ?? null, per: p.per, nutrients: p.nutrients || {}, ingredients: nul(p.ingredients), allergens: p.allergens || [], source: nul(p.source), source_link: nul(p.sourceLink), archived_at: p.archivedAt || null, created_at: stamp(p.createdAt), updated_at: stamp(p.updatedAt) }),
-    fromRow: (r) => ({ id: r.id, name: r.name, brand: str(r.brand), codes: r.codes || [], serving: str(r.serving), servingGrams: r.serving_grams == null ? null : Number(r.serving_grams), per: r.per, nutrients: r.nutrients || {}, ingredients: str(r.ingredients), allergens: r.allergens || [], source: str(r.source), sourceLink: str(r.source_link), archivedAt: r.archived_at || "", createdAt: stamp(r.created_at), updatedAt: stamp(r.updated_at) }),
+    toRow: (p) => ({ id: p.id, name: p.name, brand: nul(p.brand), codes: p.codes || [], serving: nul(p.serving), serving_grams: p.servingGrams ?? null, per: p.per, nutrients: p.nutrients || {}, ingredients: nul(p.ingredients), allergens: p.allergens || [], source: nul(p.source), source_link: nul(p.sourceLink), kind: p.kind === "supplement" ? "supplement" : "food", contents: p.contents || [], archived_at: p.archivedAt || null, created_at: stamp(p.createdAt), updated_at: stamp(p.updatedAt) }),
+    fromRow: (r) => ({ id: r.id, name: r.name, brand: str(r.brand), codes: r.codes || [], serving: str(r.serving), servingGrams: r.serving_grams == null ? null : Number(r.serving_grams), per: r.per, nutrients: r.nutrients || {}, ingredients: str(r.ingredients), allergens: r.allergens || [], source: str(r.source), sourceLink: str(r.source_link), kind: r.kind || "food", contents: r.contents || [], archivedAt: r.archived_at || "", createdAt: stamp(r.created_at), updatedAt: stamp(r.updated_at) }),
   },
 };
 

@@ -4,10 +4,14 @@ import { today, addDays, uid, FOOD_STATUS, CONFIDENCE, INT_TYPE, INT_STATUS, KIN
 import { useNarrow } from "../lib/useNarrow.js";
 import { SymptomIndex } from "./Symptoms.jsx";
 import { doseHistory, doseStepText } from "../lib/utils.js";
+import FoodFinder, { DoseServings } from "./FoodFinder.jsx";
+import { fullName, productById, withProduct } from "../lib/nutrition.js";
+import { currentMatch, guessServings, servingDose, servingsBy, withMatch } from "../lib/supplements.js";
 import { DOSE_UNITS, TIME_UNITS, doseLabel, partsOf, portionOf, fmtAmt, unitFor } from "../lib/dose.js";
 
 // The Index is where everything is defined once: what it is, how much, how
-// it's taken, and when. The switch puts it on the routine; the Day view then
+// it's taken, and when. With Detailed food tracking on, supplements, foods and
+// drinks can be scanned in, or matched to their exact product. The switch puts it on the routine; the Day view then
 // shows whatever is on and scheduled for that day.
 const EMPTY_HINT = {
   supplement: "Add everything you currently take as baseline first, so the trends chart has context.",
@@ -17,12 +21,13 @@ const EMPTY_HINT = {
 };
 const SINGULAR = { supplement: "supplement", medication: "medication", treatment: "treatment", activity: "activity" };
 
-export default function Library({ data, save, recordDoseChange, openWindow }) {
+export default function Library({ data, save, recordDoseChange, openWindow, detailed, showCalories }) {
+  const scan = detailed ? { showCalories } : null;   // null: no scan buttons anywhere
   return (
     <div className="lib">
-      {INT_TYPE.map((kind) => <Interventions key={kind} kind={kind} data={data} save={save} recordDoseChange={recordDoseChange} openWindow={openWindow} />)}
-      <Foods kind="food" data={data} save={save} openWindow={openWindow} />
-      <Foods kind="drink" data={data} save={save} openWindow={openWindow} />
+      {INT_TYPE.map((kind) => <Interventions key={kind} kind={kind} data={data} save={save} recordDoseChange={recordDoseChange} openWindow={openWindow} scan={kind === "supplement" ? scan : null} />)}
+      <Foods kind="food" data={data} save={save} openWindow={openWindow} scan={scan} />
+      <Foods kind="drink" data={data} save={save} openWindow={openWindow} scan={scan} />
       <SymptomIndex data={data} save={save} />
     </div>
   );
@@ -88,9 +93,15 @@ function DayPicker({ days, onChange }) {
 const REASON_HINT = "Optional, but it's printed in your reports beside the change, so a doctor can see why.";
 const REASON_PLACEHOLDER = "Doctor raised it, side effects, trying a lower dose…";
 
-function Interventions({ kind, data, save, recordDoseChange, openWindow }) {
+// Already on the list, or taken off it? Said once, instead of adding it twice.
+const already = (list, name, productId, linked) => {
+  const n = name.trim().toLowerCase(), x = list.find((y) => (productId && linked(y) === productId) || y.name.trim().toLowerCase() === n);
+  return x ? `${x.name} is already in your Index${x.archivedAt ? ", under “Show removed”. Restore it there" : ""}.` : "";
+};
+
+function Interventions({ kind, data, save, recordDoseChange, openWindow, scan }) {
   const act = kind === "activity";
-  const blank = { name: "", type: kind, intensity: kind === "activity" ? "moderate" : "", measure: kind === "treatment" ? "time" : "dose", doseAmount: "", doseUnit: act ? "" : kind === "treatment" ? "min" : "mg", doseNote: "", dosesPerDay: 1, days: null, times: [], start: today(), end: "", source: "", status: "baseline" };
+  const blank = { name: "", type: kind, intensity: kind === "activity" ? "moderate" : "", measure: kind === "treatment" ? "time" : "dose", doseAmount: "", doseUnit: act ? "" : kind === "treatment" ? "min" : "mg", doseNote: "", dosesPerDay: 1, days: null, times: [], start: today(), end: "", source: "", status: "baseline", match: null };
   const narrow = useNarrow();
   const [f, setF] = useState(blank);
   const [warn, setWarn] = useState("");
@@ -98,7 +109,23 @@ function Interventions({ kind, data, save, recordDoseChange, openWindow }) {
   const [editing, setEditing] = useState(null);
   const [doseChange, setDoseChange] = useState(null); // { patch, from, to, reason } awaiting "test or just update?"
   const [dosing, setDosing] = useState(null);         // Change dose panel: { id, amount, unit, date, reason }
+  const [finding, setFinding] = useState(null);       // scan window: { id } to match that item, {} to add one
   const set = (k, v) => setF((p) => ({ ...p, [k]: v }));
+  // The product in the form, and how many servings its dose is. That follows
+  // the dose as it's typed.
+  const fAmt = f.doseAmount === "" ? null : Number(f.doseAmount), fMatch = f.type === "supplement" ? f.match : null;
+  const fServings = fMatch && (servingsBy(fMatch, fAmt, f.doseUnit) ?? guessServings(fMatch.product, f.name, fAmt, f.doseUnit) ?? 1);
+  const matchFor = (product, servings, amount, unit, from) => ({ productId: product.id, servings, of: amount ?? null, unit: amount == null ? "" : unit || "", from });
+  const onFound = (p, { servings }) => {
+    const x = finding.id && data.interventions.find((i) => i.id === finding.id);
+    setFinding(null); setWarn("");
+    if (x) return save({ ...data, products: withProduct(data.products, p), interventions: data.interventions.map((i) => i.id === x.id ? { ...i, matches: withMatch(i.matches, matchFor(p, servings, x.doseAmount, x.doseUnit, today())) } : i) });
+    const twice = already(data.interventions.filter((i) => i.type === kind), fullName(p), p.id, (i) => currentMatch(i)?.productId);
+    if (twice) return setWarn(twice);
+    const d = servingDose(p.serving);
+    setF({ ...blank, name: fullName(p), doseAmount: d.amount, doseUnit: d.unit, match: { product: p, servings: 1, of: d.amount, unit: d.unit } }); setAdding(true);
+  };
+  const unmatch = (id) => { setFinding(null); save({ ...data, interventions: data.interventions.map((i) => i.id === id ? { ...i, matches: withMatch(i.matches, { productId: "", from: today() }) } : i) }); };
   const block = () => setWarn(`${openWindow.name} is already being tested. One open test at a time — otherwise you won't know which change did what.`);
   const closeForm = () => { setF(blank); setEditing(null); setAdding(false); setDoseChange(null); };
   const openDosing = (x) => { closeForm(); setWarn(""); setDosing({ id: x.id, amount: x.doseAmount ?? "", unit: x.doseUnit || (TIME_UNITS.includes(x.doseUnit) ? "min" : "mg"), date: today(), reason: "" }); };
@@ -116,26 +143,33 @@ function Interventions({ kind, data, save, recordDoseChange, openWindow }) {
     setWarn("");
     const patch = { doseAmount: amt, doseUnit: dosing.unit, ...(test ? { status: "testing", start: dosing.date, end: "" } : {}) };
     patch.dose = doseLabel({ ...x, ...patch });
+    // A new unit needs a new way to count servings, if the label can say it.
+    const m = currentMatch(x), p = m && productById(data, m.productId), n = p && servingsBy(m, amt, dosing.unit) == null ? guessServings(p, x.name, amt, dosing.unit) : null;
+    if (n) patch.matches = withMatch(x.matches, matchFor(p, n, amt, dosing.unit, dosing.date));
     save({ ...data, interventions: data.interventions.map((i) => i.id === x.id ? { ...i, ...patch } : i) });
     recordDoseChange(doseRecord(x, patch, dosing.date, dosing.reason));
     setDosing(null);
   };
   const startEdit = (x) => {
     setDosing(null);
-    setF({ name: x.name, type: isActivity(x) ? "activity" : x.type, intensity: x.intensity || "", measure: TIME_UNITS.includes(x.doseUnit) ? "time" : "dose", doseAmount: x.doseAmount ?? "", doseUnit: x.doseUnit || "", doseNote: x.doseNote || "", dosesPerDay: x.dosesPerDay || 1, days: x.days || null, times: x.times || [], start: x.start || "", end: x.end || "", source: x.source || "", status: x.status });
+    setF({ name: x.name, type: isActivity(x) ? "activity" : x.type, intensity: x.intensity || "", measure: TIME_UNITS.includes(x.doseUnit) ? "time" : "dose", doseAmount: x.doseAmount ?? "", doseUnit: x.doseUnit || "", doseNote: x.doseNote || "", dosesPerDay: x.dosesPerDay || 1, days: x.days || null, times: x.times || [], start: x.start || "", end: x.end || "", source: x.source || "", status: x.status, match: (() => { const m = scan && currentMatch(x), product = m && productById(data, m.productId); return product ? { ...m, product } : null; })() });
     setEditing(x.id); setAdding(true); setWarn(""); setDoseChange(null);
   };
-  const applyEdit = (patch) => { save({ ...data, interventions: data.interventions.map((x) => x.id === editing ? { ...x, ...patch } : x) }); closeForm(); };
+  const applyEdit = (patch) => { save({ ...data, ...(fMatch && { products: withProduct(data.products, fMatch.product) }), interventions: data.interventions.map((x) => x.id === editing ? { ...x, ...patch } : x) }); closeForm(); };
   const submit = () => {
     if (!f.name.trim()) return;
     const cur = editing ? data.interventions.find((x) => x.id === editing) : null;
     if (f.status === "testing" && openWindow && cur?.status !== "testing") return block();
     setWarn("");
-    const { measure, ...rest } = f;
+    const { measure, match, ...rest } = f;
     const timed = f.type === "treatment" && measure === "time";
     const patch = { ...rest, doseAmount: f.doseAmount === "" ? null : Number(f.doseAmount), dosesPerDay: timed ? 1 : f.dosesPerDay, times: (f.times || []).slice(0, f.type === "activity" || timed ? 1 : f.dosesPerDay) };
     patch.dose = doseLabel(patch);
-    if (!editing) { save({ ...data, interventions: [...data.interventions, { ...patch, outcome: "", id: uid() }] }); closeForm(); return; }
+    if (fMatch) {
+      const m = cur && currentMatch(cur), before = m?.productId === fMatch.product.id ? servingsBy(m, patch.doseAmount, patch.doseUnit) : null;
+      if (before == null || Math.abs(before - fServings) > 0.001) patch.matches = withMatch(cur?.matches, matchFor(fMatch.product, fServings, patch.doseAmount, patch.doseUnit, !cur && f.start && f.start < today() ? f.start : today()));
+    }
+    if (!editing) { save({ ...data, ...(fMatch && { products: withProduct(data.products, fMatch.product) }), interventions: [...data.interventions, { ...patch, outcome: "", id: uid() }] }); closeForm(); return; }
     // A dose change is a change. Ask why, and offer to make it a test window
     // rather than letting it slip in silently beside whatever else is going on.
     const amountChanged = cur?.doseAmount != null && patch.doseAmount != null && patch.doseAmount !== cur.doseAmount;
@@ -189,7 +223,9 @@ function Interventions({ kind, data, save, recordDoseChange, openWindow }) {
   const endInput = (x) => <input type="date" value={x.end || ""} onChange={(e) => update(x.id, { end: e.target.value })} style={{ width: 118 }} />;
   const outcomeInput = (x) => <input value={x.outcome || ""} onChange={(e) => update(x.id, { outcome: e.target.value })} placeholder="What happened" style={{ width: 130 }} />;
   const canDose = (x) => !isActivity(x);
-  const actions = (x) => <><button className="ht-link" onClick={() => startEdit(x)}>Edit</button>{canDose(x) && <button className="ht-link" onClick={() => openDosing(x)}>{TIME_UNITS.includes(x.doseUnit) ? "Change length" : "Change dose"}</button>}<button className="ht-link" onClick={() => remove(x.id)} title="Takes it off your Index. Its history is kept.">Remove</button></>;
+  const productOf = (x) => { const m = scan && currentMatch(x); return m ? productById(data, m.productId) : null; };
+  const matchText = (x) => { const p = productOf(x), m = p && currentMatch(x); return !p ? "" : servingsBy(m, x.doseAmount, x.doseUnit) == null ? `${fullName(p)}. The dose is counted differently now, so match it again` : fullName(p); };
+  const actions = (x) => <><button className="ht-link" onClick={() => startEdit(x)}>Edit</button>{canDose(x) && <button className="ht-link" onClick={() => openDosing(x)}>{TIME_UNITS.includes(x.doseUnit) ? "Change length" : "Change dose"}</button>}{scan && <button className="ht-link" onClick={() => { closeForm(); setDosing(null); setWarn(""); setFinding({ id: x.id }); }}>{productOf(x) ? "Change match" : "Scan to match"}</button>}<button className="ht-link" onClick={() => remove(x.id)} title="Takes it off your Index. Its history is kept.">Remove</button></>;
   const formAct = f.type === "activity";
   const formTimed = f.type === "treatment" && f.measure === "time";
   const timeSlots = formAct || formTimed ? 1 : Math.max(1, f.dosesPerDay || 1);
@@ -199,8 +235,12 @@ function Interventions({ kind, data, save, recordDoseChange, openWindow }) {
     <div className="card">
       <div className="card-head">
         <h3>{KIND_LABEL[kind]} {mine.length > 0 && <span className="hint" style={{ fontWeight: 400 }}>· {onCount} on</span>}</h3>
+        {scan && !adding && <button className="btn ghost sm" onClick={() => { setDosing(null); setWarn(""); setFinding({}); }}>Scan</button>}
         <button className="btn ghost sm" onClick={() => { setDosing(null); adding ? closeForm() : setAdding(true); }}>{adding ? "Cancel" : "Add"}</button>
       </div>
+      {finding && (() => { const x = data.interventions.find((i) => i.id === finding.id); return (
+        <FoodFinder data={data} kind="supplement" index item={x} start={x && productOf(x) ? "home" : "scan"} showCalories={scan?.showCalories} onPick={onFound} onUnmatch={x && productOf(x) ? () => unmatch(x.id) : null}
+          onLogText={x ? null : (name) => { setFinding(null); setF({ ...blank, name }); setAdding(true); }} onClose={() => setFinding(null)} />); })()}
       {warn && <p className="warn">{warn}</p>}
       {dosing && (() => {
         const x = data.interventions.find((i) => i.id === dosing.id);
@@ -273,6 +313,10 @@ function Interventions({ kind, data, save, recordDoseChange, openWindow }) {
             </div>}
           </>}
         </div>
+        {fMatch && <div className="form-match">
+          <span className="hint">Matched to {fullName(fMatch.product)}</span>
+          <DoseServings product={fMatch.product} dose={doseLabel({ doseAmount: fAmt, doseUnit: f.doseUnit })} servings={fServings} onChange={(n) => set("match", { ...fMatch, servings: n, of: fAmt, unit: fAmt == null ? "" : f.doseUnit })} />
+        </div>}
         <div className="ht-row">
           <div className="ht-field" style={{ minWidth: 260 }}>Days<DayPicker days={f.days} onChange={(d) => set("days", d)} /></div>
           <div className="ht-field">{timeSlots > 1 ? "Times (optional)" : "Time (optional)"}
@@ -316,7 +360,7 @@ function Interventions({ kind, data, save, recordDoseChange, openWindow }) {
           {sorted.map((x) => (
             <CompactRow key={x.id} off={!isOn(x)} lead={onSwitch(x)} name={x.name} pill={statusSelect(x)}
               sub={[amountText(x) !== "—" ? amountText(x) : null, scheduleLabel(x)].filter(Boolean).join(" · ")}
-              kv={[[act ? "Details" : "Dose", amountText(x)], ["When", scheduleLabel(x)], ["Start", x.start || "—"], ["End", endInput(x)], ["From", x.source || "—"], ["Outcome", outcomeInput(x)]]}
+              kv={[[act ? "Details" : "Dose", amountText(x)], ["When", scheduleLabel(x)], ...(matchText(x) ? [["Product", matchText(x)]] : []), ["Start", x.start || "—"], ["End", endInput(x)], ["From", x.source || "—"], ["Outcome", outcomeInput(x)]]}
               actions={actions(x)} />
           ))}
         </div>
@@ -325,7 +369,7 @@ function Interventions({ kind, data, save, recordDoseChange, openWindow }) {
           <tbody>{sorted.map((x) => (
             <tr key={x.id} className={isOn(x) ? "" : "off"}>
               <td>{onSwitch(x)}</td>
-              <td>{x.name}{x.source ? <div className="hint">{x.source}</div> : null}</td>
+              <td>{x.name}{x.source ? <div className="hint">{x.source}</div> : null}{matchText(x) && matchText(x) !== x.name && <div className="hint">{matchText(x)}</div>}</td>
               <td>{amountText(x)}</td>
               <td style={{ color: "var(--ink2)" }}>{scheduleLabel(x)}</td>
               <td>{x.start || "—"}</td>
@@ -341,25 +385,37 @@ function Interventions({ kind, data, save, recordDoseChange, openWindow }) {
   );
 }
 
-function Foods({ kind, data, save, openWindow }) {
+function Foods({ kind, data, save, openWindow, scan }) {
   const drink = kind === "drink";
-  const blank = { name: "", kind, size: "", category: "", status: "unknown", confidence: "low", lastTested: "" };
+  const blank = { name: "", kind, size: "", category: "", status: "unknown", confidence: "low", lastTested: "", productId: "", product: null };
   const narrow = useNarrow();
   const [f, setF] = useState(blank);
   const [warn, setWarn] = useState("");
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(null); // id of the food being edited
+  const [finding, setFinding] = useState(null);  // scan window: { id } to match that one, {} to add one
   const set = (k, v) => setF((p) => ({ ...p, [k]: v }));
+  const link = (id, productId, products = data.products) => save({ ...data, products, foods: data.foods.map((x) => x.id === id ? { ...x, productId } : x) });
+  const onFound = (p) => {
+    const id = finding.id;
+    setFinding(null); setWarn("");
+    if (id) return link(id, p.id, withProduct(data.products, p));
+    const twice = already(data.foods.filter((x) => (x.kind || "food") === kind), fullName(p), p.id, (x) => x.productId);
+    if (twice) return setWarn(twice);
+    setF({ ...blank, name: fullName(p), size: drink ? p.serving : "", productId: p.id, product: p }); setAdding(true);
+  };
+  const productOf = (x) => scan && productById(data, x.productId);
   const block = () => setWarn(`${openWindow.name} is already being tested. Two changes at once means neither result can be trusted — close that one first.`);
   const closeForm = () => { setF(blank); setEditing(null); setAdding(false); };
-  const startEdit = (x) => { setF({ name: x.name, kind: x.kind || "food", size: x.size || "", category: x.category || "", status: x.status, confidence: x.confidence, lastTested: x.lastTested || "" }); setEditing(x.id); setAdding(true); setWarn(""); };
+  const startEdit = (x) => { setF({ name: x.name, kind: x.kind || "food", size: x.size || "", category: x.category || "", status: x.status, confidence: x.confidence, lastTested: x.lastTested || "", productId: x.productId || "", product: null }); setEditing(x.id); setAdding(true); setWarn(""); };
   const submit = () => {
     if (!f.name.trim()) return;
     const cur = editing ? data.foods.find((x) => x.id === editing) : null;
     if (f.status === "testing" && openWindow && openWindow.name !== cur?.name) return block();
     setWarn("");
-    if (editing) save({ ...data, foods: data.foods.map((x) => x.id === editing ? { ...x, ...f } : x) });
-    else save({ ...data, foods: [...data.foods, { ...f, id: uid(), lastTested: f.lastTested || (f.status === "testing" ? today() : "") }] });
+    const { product, ...row } = f, products = product ? { products: withProduct(data.products, product) } : {};
+    if (editing) save({ ...data, foods: data.foods.map((x) => x.id === editing ? { ...x, ...row } : x) });
+    else save({ ...data, ...products, foods: [...data.foods, { ...row, id: uid(), lastTested: f.lastTested || (f.status === "testing" ? today() : "") }] });
     closeForm();
   };
   const setStatus = (id, status) => {
@@ -377,14 +433,18 @@ function Foods({ kind, data, save, openWindow }) {
   const mine = ofKind.filter((x) => !x.archivedAt), archived = ofKind.filter((x) => x.archivedAt);
   const sorted = [...mine].sort((a, b) => order[a.status] - order[b.status] || a.name.localeCompare(b.name));
   const statusSelect = (x) => <select value={x.status} onChange={(e) => setStatus(x.id, e.target.value)} className={`pill ${x.status.replace(" ", "-")}`}>{FOOD_STATUS.map((s) => <option key={s}>{s}</option>)}</select>;
-  const actions = (x) => <><button className="ht-link" onClick={() => startEdit(x)}>Edit</button><button className="ht-link" onClick={() => remove(x.id)} title="Takes it off your Index. Its history is kept.">Remove</button></>;
+  const actions = (x) => <><button className="ht-link" onClick={() => startEdit(x)}>Edit</button>{scan && <button className="ht-link" onClick={() => { closeForm(); setWarn(""); setFinding({ id: x.id }); }}>{productOf(x) ? "Change match" : "Scan to match"}</button>}<button className="ht-link" onClick={() => remove(x.id)} title="Takes it off your Index. Its history is kept.">Remove</button></>;
 
   return (
     <div className="card">
       <div className="card-head">
         <h3>{drink ? "Drinks" : "Foods"}</h3>
+        {scan && !adding && <button className="btn ghost sm" onClick={() => { setWarn(""); setFinding({}); }}>Scan</button>}
         <button className="btn ghost sm" onClick={() => adding ? closeForm() : setAdding(true)}>{adding ? "Cancel" : "Add"}</button>
       </div>
+      {finding && (() => { const x = data.foods.find((y) => y.id === finding.id); return (
+        <FoodFinder data={data} kind={kind} index item={x} start={x && productOf(x) ? "home" : "scan"} showCalories={scan?.showCalories} onPick={onFound} onUnmatch={x && productOf(x) ? () => { setFinding(null); link(x.id, ""); } : null}
+          onLogText={x ? null : (name) => { setFinding(null); setF({ ...blank, name }); setAdding(true); }} onClose={() => setFinding(null)} />); })()}
       {warn && <p className="warn">{warn}</p>}
       {adding && <div className="addform">
         {editing && <p className="hint" style={{ margin: "0 0 8px" }}>Editing <b>{data.foods.find((x) => x.id === editing)?.name}</b></p>}
@@ -396,6 +456,7 @@ function Foods({ kind, data, save, openWindow }) {
           <div className="ht-field">Confidence<select value={f.confidence} onChange={(e) => set("confidence", e.target.value)}>{CONFIDENCE.map((s) => <option key={s}>{s}</option>)}</select></div>
           <div className="ht-field">Last tested<input type="date" value={f.lastTested} onChange={(e) => set("lastTested", e.target.value)} /></div>
         </div>
+        {f.product && <p className="hint" style={{ margin: "-6px 0 10px" }}>Matched to its exact product, so logging it from Repeat brings its nutrition along.</p>}
         <button className="btn sm" onClick={submit} style={{ marginBottom: 10 }}>{editing ? "Save changes" : "Save"}</button>
       </div>}
       {sorted.length === 0 ? (!adding && <p className="empty">{drink ? "Drinks you have regularly. Saved here, they show up under Repeat on the Day view, and one can be tested like a food." : "Nothing here yet. Start with the foods you already know are safe — that's your baseline."}</p>) : narrow ? (
@@ -403,7 +464,7 @@ function Foods({ kind, data, save, openWindow }) {
           {sorted.map((x) => (
             <CompactRow key={x.id} name={x.name} pill={statusSelect(x)}
               sub={[x.size, x.category, `${x.confidence} confidence`, x.lastTested ? `tested ${x.lastTested}` : null].filter(Boolean).join(" · ")}
-              kv={[...(drink ? [["Usual size", x.size || "—"]] : []), ["Category", x.category || "—"], ["Confidence", x.confidence], ["Last tested", x.lastTested || "—"]]}
+              kv={[...(drink ? [["Usual size", x.size || "—"]] : []), ["Category", x.category || "—"], ...(productOf(x) ? [["Product", fullName(productOf(x))]] : []), ["Confidence", x.confidence], ["Last tested", x.lastTested || "—"]]}
               actions={actions(x)} />
           ))}
         </div>
@@ -411,7 +472,7 @@ function Foods({ kind, data, save, openWindow }) {
         <div className="tscroll"><table className="t"><thead><tr><th>{drink ? "Drink" : "Food"}</th>{drink && <th>Usual size</th>}<th>Category</th><th>Status</th><th>Confidence</th><th>Last tested</th><th></th></tr></thead>
           <tbody>{sorted.map((x) => (
             <tr key={x.id}>
-              <td>{x.name}</td>{drink && <td>{x.size || "—"}</td>}<td style={{ color: "var(--mute)" }}>{x.category || "—"}</td>
+              <td>{x.name}{productOf(x) && fullName(productOf(x)) !== x.name && <div className="hint">{fullName(productOf(x))}</div>}</td>{drink && <td>{x.size || "—"}</td>}<td style={{ color: "var(--mute)" }}>{x.category || "—"}</td>
               <td>{statusSelect(x)}</td>
               <td>{x.confidence}</td><td>{x.lastTested || "—"}</td>
               <td style={{ whiteSpace: "nowrap" }}>{actions(x)}</td>

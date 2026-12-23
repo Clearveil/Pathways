@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import { supabase, LOCAL_ONLY, CONFIG_ERROR } from "./lib/supabase.js";
 import { today, EMPTY, migrate, uid, now } from "./lib/utils.js";
 import { store } from "./lib/store.js";
-import { mergeData } from "./lib/merge.js";
+import { mergeData, stampChanges } from "./lib/merge.js";
 import { unsynced } from "./lib/unsynced.js";
 import { offline, savedSignIn } from "./lib/offline.js";
 import { css } from "./styles.js";
@@ -213,8 +213,8 @@ function HealthTracker({ session, onDeleted }) {
   }, []);
 
   const offlineMsg = "Saved on this phone. It syncs when you're back online.";
-  const save = async (next) => {
-    const prev = dataRef.current;
+  const save = async (changed) => {
+    const prev = dataRef.current, next = stampChanges(prev, changed);
     const holding = !LOCAL_ONLY && (!synced.current || !navigator.onLine);
     // A removed day would come back when offline changes are merged in
     // (merging never deletes), so removing one waits for a connection.
@@ -411,7 +411,7 @@ function HealthTracker({ session, onDeleted }) {
         {view === "day" && <Day data={data} save={save} recordDoseChange={recordDoseChange} date={date} setDate={setDate} foodMode={profile.food_mode} showCalories={!!profile.show_calories} onCalories={(show_calories) => saveFoodSetting({ show_calories })} />}
         {view === "week" && <Week data={data} date={date} setDate={setDate} goDay={goDay} />}
         {view === "month" && <Month data={data} save={save} date={date} setDate={setDate} goDay={goDay} />}
-        {view === "library" && <Library data={data} save={save} recordDoseChange={recordDoseChange} openWindow={openWindow} />}
+        {view === "library" && <Library data={data} save={save} recordDoseChange={recordDoseChange} openWindow={openWindow} detailed={profile.food_mode === "detailed"} showCalories={!!profile.show_calories} />}
         {view === "trends" && <Trends data={data} dark={dark} nutrition={nutrition} />}
         {view === "reports" && <Reports data={data} me={LOCAL_ONLY ? "" : me} email={LOCAL_ONLY ? "" : session.user.email} diagnoses={profile.diagnoses || []} isOffline={isOffline} nutrition={nutrition} onBack={() => setView("day")} />}
       </main>

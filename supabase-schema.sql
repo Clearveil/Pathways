@@ -825,3 +825,25 @@ grant update (food_mode) on public.profiles to authenticated;
 alter table public.profiles
   add column show_calories boolean not null default false;
 grant update (show_calories) on public.profiles to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Migration `supplement_products` (2026-12-23).
+-- ---------------------------------------------------------------------------
+-- Scanning into the Index. Only adds columns with safe defaults, so the app
+-- from before this keeps working against the same database.
+--
+-- products.kind / contents: a supplement keeps its label as printed,
+--   [{ name, amount, unit, in }], instead of food nutrients.
+-- foods.product_id: the exact product a food or drink in the Index is.
+-- interventions.matches: every product a supplement has been matched to, with
+--   the day each began and how a dose turns into servings. Past days go by
+--   the match they had, so matching a new bottle never rewrites them. No
+--   foreign keys: products are archived, never deleted, and each kind of row
+--   is saved on its own.
+alter table public.products
+  add column kind text not null default 'food' check (kind in ('food','supplement')),
+  add column contents jsonb not null default '[]' check (jsonb_typeof(contents) = 'array' and jsonb_array_length(contents) <= 150);
+alter table public.foods
+  add column product_id text check (char_length(product_id) <= 64);
+alter table public.interventions
+  add column matches jsonb not null default '[]' check (jsonb_typeof(matches) = 'array' and jsonb_array_length(matches) <= 100);

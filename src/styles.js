@@ -217,7 +217,7 @@ export const css = `
   .kv b { font-weight:400; font-size:12px; color:var(--mute); flex-shrink:0; }
   .kv input, .kv select { font:inherit; font-size:13px; border:0; background:none; color:var(--ink); text-align:right; max-width:60%; padding:0; }
   .kv input { border-bottom:1px solid var(--line); padding:2px 0; }
-  .lrow-actions { display:flex; justify-content:flex-end; gap:2px; padding-top:4px; }
+  .lrow-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:0; padding-top:4px; } .lrow-actions .ht-link { white-space:nowrap; padding-left:8px; padding-right:8px; }
   .day-actions { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
   .day-actions > .ht-link.with-icon { font-size:12px; color:var(--mute); padding:4px 6px; white-space:nowrap; }
   .day-actions > .ht-link.with-icon:hover { color:var(--bad); background:var(--bad-soft); }
@@ -368,6 +368,12 @@ export const css = `
   .ff-type { align-self:flex-start; min-height:36px; } .ff-credit { margin:0; font-size:11px; }
   .ff-name { font-size:16px; font-weight:500; overflow-wrap:anywhere; }
   .ff-tight { margin:-4px 0 0; }
+  .ff-rows { list-style:none; margin:0; padding:0; max-height:240px; overflow-y:auto; }
+  .ff-rows li { display:flex; justify-content:space-between; gap:12px; font-size:13.5px; padding:6px 0; border-bottom:1px solid var(--line2); } .ff-rows li > span:first-child { min-width:0; overflow-wrap:anywhere; } .ff-rows li > span:last-child { flex-shrink:0; text-align:right; font-variant-numeric:tabular-nums; } .ff-rows li.in { padding-left:14px; color:var(--ink2); }
+  .ff-dose { display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:13.5px; } .ff-dose > span:first-child { min-width:0; } .ff-dose small { display:block; font-size:11.5px; color:var(--ink2); } .ff-dose .dose-ctl { flex-shrink:0; } .ff-dose .amt { min-width:76px; text-align:center; }
+  .form-match { padding:10px 12px; margin:0 0 12px; border:1px solid var(--line); border-radius:12px; } .form-match > .hint { display:block; margin:0 0 6px; overflow-wrap:anywhere; }
+  .inline-scan { margin:0 0 10px; }
+  .nutri-top.quiet { min-height:44px; font-size:13px; color:var(--ink2); } .nutri-all.from li small { display:block; margin:0; } .nutri-all li b { text-align:right; } .nutri-all li b small { display:block; margin:1px 0 0; font-weight:400; text-align:right; } .nutri-all li b.none { font-weight:400; font-size:12px; color:var(--ink2); }
   .ff-amount, .ff-as { display:flex; align-items:center; justify-content:space-between; gap:10px; }
   .ff .seg button { min-height:34px; padding:4px 12px; } .ff .ff-grams { width:110px; text-align:right; } .ff-as input { flex:1; }
   .ff .dose-ctl button { min-width:38px; min-height:38px; }
